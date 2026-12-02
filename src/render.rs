@@ -1,29 +1,18 @@
 //! Rendering stored templates.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use crate::TemplateError;
 use crate::config::{TemplateEngineConfig, config};
-use crate::sandbox::{Escape, Filter, Limits, Sandbox, to_value};
+use crate::images::{Assets, inline_images};
+use crate::sandbox::{Escape, Limits, Sandbox, to_value};
 use crate::template::{Content, DocumentFormat, DocumentSettings, Orientation};
 
-/// The application's own filters, registered on the provider.
-#[derive(Clone, Default)]
-pub(crate) struct CustomFilters(pub Arc<Vec<Filter>>);
-
-pub(crate) async fn custom_filters() -> laravel::Result<Arc<Vec<Filter>>> {
-    Ok(laravel::resolve::<CustomFilters>()
-        .await
-        .map(|f| f.0.clone())
-        .unwrap_or_default())
-}
-
-pub(crate) fn sandbox(locale: &str, custom: Arc<Vec<Filter>>, config: &TemplateEngineConfig) -> Sandbox {
+pub(crate) fn sandbox(locale: &str, assets: &Assets, config: &TemplateEngineConfig) -> Sandbox {
     Sandbox {
         locale: locale.to_owned(),
         currency: config.currency.clone(),
-        custom,
+        custom: assets.filters.clone(),
         limits: Limits::from_config(config),
     }
 }
@@ -119,7 +108,7 @@ pub struct Document {
     pub content_type: String,
     /// The file.
     pub bytes: Vec<u8>,
-    /// The HTML the file was made from.
+    /// The HTML the file was made from, with registered pictures as `data:` URIs.
     pub html: String,
     /// The language of the text that was used.
     pub locale: String,
@@ -144,8 +133,10 @@ pub(crate) fn render_document(
     content: &Content,
     settings: &DocumentSettings,
     data: &serde_json::Value,
+    assets: &Assets,
 ) -> laravel::Result<Document> {
-    let html = render_text(sandbox, "body", &content.body, data, Escape::Html)?;
+    let rendered = render_text(sandbox, "body", &content.body, data, Escape::Html)?;
+    let html = inline_images(&rendered, assets);
     let name = render_text(sandbox, "filename", &settings.filename, data, Escape::None)?;
     let extension = match settings.format {
         DocumentFormat::Pdf => "pdf",
@@ -154,7 +145,7 @@ pub(crate) fn render_document(
     let filename = file_name(&name, extension);
     let (bytes, content_type) = match settings.format {
         DocumentFormat::Html => (html.clone().into_bytes(), "text/html; charset=utf-8"),
-        DocumentFormat::Pdf => (pdf(&html, settings)?, "application/pdf"),
+        DocumentFormat::Pdf => (pdf(&rendered, settings, assets)?, "application/pdf"),
     };
     Ok(Document {
         filename,
@@ -211,10 +202,8 @@ pub(crate) const PAPERS: &[(&str, f32, f32)] = &[
 const MARGIN: f32 = 15.0;
 
 #[cfg(feature = "pdf")]
-fn pdf(html: &str, settings: &DocumentSettings) -> laravel::Result<Vec<u8>> {
-    use std::collections::BTreeMap;
-
-    use printpdf::{GeneratePdfOptions, PdfDocument, PdfSaveOptions};
+fn pdf(html: &str, settings: &DocumentSettings, assets: &Assets) -> laravel::Result<Vec<u8>> {
+    use printpdf::{Base64OrRaw, GeneratePdfOptions, PdfDocument, PdfSaveOptions};
 
     let paper = settings.paper.to_ascii_lowercase();
     let (_, width, height) = PAPERS
@@ -238,16 +227,28 @@ fn pdf(html: &str, settings: &DocumentSettings) -> laravel::Result<Vec<u8>> {
         footer_text: None,
         skip_first_page: None,
     };
-    // No images and no fonts are handed over, so a document can't make the renderer read anything.
+    // Only registered pictures and `data:` pictures are handed over, so a document can't make the
+    // renderer read a file or a URL.
+    let mut images = BTreeMap::new();
+    let html = crate::images::rewrite_sources(html, |src| {
+        if let Some(image) = assets.image(src) {
+            images.insert(src.to_owned(), Base64OrRaw::Raw(image.bytes.to_vec()));
+            return None;
+        }
+        // `data:` pictures go in by a short name of their own.
+        let bytes = crate::images::decode_data_uri(src)?;
+        let key = format!("data-image-{}", images.len());
+        images.insert(key.clone(), Base64OrRaw::Raw(bytes));
+        Some(key)
+    });
+    let fonts = assets
+        .fonts
+        .iter()
+        .map(|font| (font.family.clone(), Base64OrRaw::Raw(font.bytes.to_vec())))
+        .collect();
     let mut warnings = Vec::new();
-    let document = PdfDocument::from_html(
-        without_doctype(html),
-        &BTreeMap::new(),
-        &BTreeMap::new(),
-        &options,
-        &mut warnings,
-    )
-    .map_err(|e| TemplateError::Render(format!("the PDF: {e}")))?;
+    let document = PdfDocument::from_html(without_doctype(&html), &images, &fonts, &options, &mut warnings)
+        .map_err(|e| TemplateError::Render(format!("the PDF: {e}")))?;
     Ok(document.save(&PdfSaveOptions::default(), &mut warnings))
 }
 
@@ -265,7 +266,7 @@ fn without_doctype(html: &str) -> &str {
 }
 
 #[cfg(not(feature = "pdf"))]
-fn pdf(_html: &str, _settings: &DocumentSettings) -> laravel::Result<Vec<u8>> {
+fn pdf(_html: &str, _settings: &DocumentSettings, _assets: &Assets) -> laravel::Result<Vec<u8>> {
     let _ = Orientation::Portrait;
     Err(TemplateError::PdfDisabled.into())
 }

@@ -108,6 +108,14 @@ impl DailyReport {
     }
 }
 
+/// A 1×1 PNG.
+pub fn png() -> Vec<u8> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")
+        .expect("a PNG")
+}
+
 pub fn sku_filter() -> Filter {
     Filter::new("sku", "A product code", |value, _| {
         Ok(laravel_template_engine::Value::from(format!("SKU-{value}")))
@@ -123,7 +131,11 @@ pub fn configure(connection: ConnectionConfig) -> ApplicationBuilder {
             config.database.add_connection("app", connection);
         })
         .with_providers(|providers| {
-            providers.add(TemplateEngineServiceProvider::new().filter(sku_filter()));
+            providers.add(
+                TemplateEngineServiceProvider::new()
+                    .filter(sku_filter())
+                    .image("logo", png()),
+            );
         })
 }
 

@@ -69,7 +69,22 @@ impl std::fmt::Display for Issue {
 }
 
 /// Checks everything that doesn't need the database.
-pub(crate) fn check_input(input: &TemplateInput, custom: &[FilterSpec], config: &TemplateEngineConfig) -> Vec<Issue> {
+/// What every text of a template is checked against.
+struct Context<'a> {
+    info: &'a TypeInfo,
+    filters: &'a [FilterSpec],
+    images: &'a [String],
+    /// Whether pictures end up in a PDF, which can't load them from the internet.
+    pdf: bool,
+    config: &'a TemplateEngineConfig,
+}
+
+pub(crate) fn check_input(
+    input: &TemplateInput,
+    custom: &[FilterSpec],
+    images: &[String],
+    config: &TemplateEngineConfig,
+) -> Vec<Issue> {
     let mut issues = Vec::new();
     let Some(info) = find_type(&input.type_key) else {
         let keys: Vec<String> = crate::schema::types().iter().map(|t| t.key.to_owned()).collect();
@@ -94,6 +109,14 @@ pub(crate) fn check_input(input: &TemplateInput, custom: &[FilterSpec], config: 
 
     let mut filters = filters::builtin();
     filters.extend(custom.iter().cloned());
+    let pdf = matches!(&input.settings, Settings::Document(d) if d.format == DocumentFormat::Pdf);
+    let ctx = Context {
+        info: &info,
+        filters: &filters,
+        images,
+        pdf,
+        config,
+    };
     for (locale, content) in &input.content {
         let prefix = format!("content.{locale}");
         if filters::icu_locale(locale).id.language.as_str() == "und" {
@@ -116,24 +139,14 @@ pub(crate) fn check_input(input: &TemplateInput, custom: &[FilterSpec], config: 
                 &mut issues,
                 &format!("{prefix}.subject"),
                 &content.subject,
-                &info,
-                &filters,
+                &ctx,
                 locale,
-                config,
             );
         }
         if content.body.trim().is_empty() {
             issues.push(Issue::new(format!("{prefix}.body"), "required", "Write the text."));
         }
-        check_text(
-            &mut issues,
-            &format!("{prefix}.body"),
-            &content.body,
-            &info,
-            &filters,
-            locale,
-            config,
-        );
+        check_text(&mut issues, &format!("{prefix}.body"), &content.body, &ctx, locale);
     }
 
     let locale = input
@@ -141,18 +154,12 @@ pub(crate) fn check_input(input: &TemplateInput, custom: &[FilterSpec], config: 
         .keys()
         .next()
         .map_or(config.locale.as_str(), String::as_str);
-    check_settings(&mut issues, input, &info, &filters, locale, config);
+    check_settings(&mut issues, input, &ctx, locale);
     issues
 }
 
-fn check_settings(
-    issues: &mut Vec<Issue>,
-    input: &TemplateInput,
-    info: &TypeInfo,
-    filters: &[FilterSpec],
-    locale: &str,
-    config: &TemplateEngineConfig,
-) {
+fn check_settings(issues: &mut Vec<Issue>, input: &TemplateInput, ctx: &Context<'_>, locale: &str) {
+    let info = ctx.info;
     match &input.settings {
         Settings::Mail(mail) => {
             if mail.to.is_empty() {
@@ -191,15 +198,7 @@ fn check_settings(
             if document.filename.trim().is_empty() {
                 issues.push(Issue::new("settings.filename", "required", "Give the file a name."));
             }
-            check_text(
-                issues,
-                "settings.filename",
-                &document.filename,
-                info,
-                filters,
-                locale,
-                config,
-            );
+            check_text(issues, "settings.filename", &document.filename, ctx, locale);
             if document.format == DocumentFormat::Pdf && !cfg!(feature = "pdf") {
                 issues.push(Issue::new(
                     "settings.format",
@@ -261,15 +260,8 @@ pub(crate) fn parse_address(text: &str) -> Option<(String, Option<String>)> {
     valid.then(|| (email.to_owned(), name.filter(|n| !n.is_empty())))
 }
 
-fn check_text(
-    issues: &mut Vec<Issue>,
-    field: &str,
-    source: &str,
-    info: &TypeInfo,
-    filters: &[FilterSpec],
-    locale: &str,
-    config: &TemplateEngineConfig,
-) {
+fn check_text(issues: &mut Vec<Issue>, field: &str, source: &str, ctx: &Context<'_>, locale: &str) {
+    let config = ctx.config;
     if source.chars().count() > config.max_length {
         issues.push(Issue::new(
             field,
@@ -287,8 +279,10 @@ fn check_text(
     };
     let mut checker = Checker {
         field,
-        root: &info.variables,
-        filters,
+        root: &ctx.info.variables,
+        filters: ctx.filters,
+        images: ctx.images,
+        pdf: ctx.pdf,
         locale,
         max_depth: config.max_depth,
         depth: 0,
@@ -324,6 +318,8 @@ struct Checker<'a> {
     field: &'a str,
     root: &'a [Field],
     filters: &'a [FilterSpec],
+    images: &'a [String],
+    pdf: bool,
     locale: &'a str,
     max_depth: usize,
     depth: usize,
@@ -369,7 +365,7 @@ impl Checker<'_> {
             Stmt::EmitExpr(emit) => {
                 self.expr(&emit.expr);
             }
-            Stmt::EmitRaw(_) => {}
+            Stmt::EmitRaw(raw) => self.raw_images(raw.raw, raw.span()),
             Stmt::ForLoop(for_loop) => self.for_loop(for_loop, for_loop.span()),
             Stmt::IfCond(cond) => {
                 self.expr(&cond.expr);
@@ -607,6 +603,58 @@ impl Checker<'_> {
                 Node::Any
             }
         }
+    }
+
+    /// Checks the `<img src>` written in the template's own text.
+    fn raw_images(&mut self, raw: &str, span: Span) {
+        for range in crate::images::image_sources(raw) {
+            let src = raw[range.clone()].trim();
+            let Some(problem) = self.image_problem(src) else {
+                continue;
+            };
+            let before = &raw[..range.start];
+            let lines = before.matches('\n').count();
+            let column = before.rsplit('\n').next().map_or(0, |line| line.chars().count());
+            let mut issue = Issue::new(self.field, problem.0, problem.1).suggest(problem.2);
+            issue.line = Some(u32::from(span.start_line) + u32::try_from(lines).unwrap_or(0));
+            let start = if lines == 0 { u32::from(span.start_col) } else { 0 };
+            issue.column = Some(start + u32::try_from(column).unwrap_or(0) + 1);
+            self.issues.push(issue);
+        }
+    }
+
+    /// Why `src` won't show, if it won't: its code, the message and a suggestion.
+    fn image_problem(&self, src: &str) -> Option<(&'static str, String, Option<String>)> {
+        if self.images.iter().any(|name| name == src) || src.starts_with("data:image/") {
+            return None;
+        }
+        let lower = src.to_ascii_lowercase();
+        if lower.starts_with("https://") || lower.starts_with("http://") {
+            if !self.pdf {
+                return None;
+            }
+            let message = format!(
+                "PDFs don't load pictures from the internet, so `{src}` won't show; ask a developer to add it as a picture."
+            );
+            return Some(("remote_image", message, None));
+        }
+        let message = if self.images.is_empty() {
+            format!("There's no picture `{src}`; developers add pictures in code.")
+        } else {
+            format!(
+                "There's no picture `{src}`. The pictures are: {}.",
+                self.images
+                    .iter()
+                    .map(|n| format!("`{n}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        Some((
+            "unknown_image",
+            message,
+            closest(src, self.images.iter().map(String::as_str)),
+        ))
     }
 
     fn test(&mut self, test: &ast::Test<'_>, span: Span) -> Node {
