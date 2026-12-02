@@ -37,7 +37,7 @@ First release.
   - the recipient's language with fallbacks;
   - inlined CSS and a plain text version;
   - generated documents and files as attachments.
-- Documents as HTML or PDF (the `pdf` feature, with laravel-pdf), for download or as
+- Documents as HTML or PDF (the `pdf` feature, with printpdf), for download or as
   attachments.
 - `templates::preview` with example data, `templates::send_test` to one address,
   `templates::check`, `templates::create` and `templates::update`.

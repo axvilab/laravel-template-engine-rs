@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use crate::config::TemplateEngineConfig;
 use crate::filters::{self, category_name, check_date_format, plural_categories};
+use crate::render::PAPERS;
 use crate::sandbox::{ArgKind, FUNCTIONS, FilterSpec, InputKind, TESTS};
 use crate::schema::{Field, Node, TypeInfo, find_type};
 use crate::template::{DocumentFormat, Kind, Settings, TemplateInput};
@@ -66,11 +67,6 @@ impl std::fmt::Display for Issue {
         }
     }
 }
-
-/// The paper sizes documents can use.
-pub(crate) const PAPERS: &[&str] = &[
-    "letter", "legal", "tabloid", "ledger", "a0", "a1", "a2", "a3", "a4", "a5", "a6",
-];
 
 /// Checks everything that doesn't need the database.
 pub(crate) fn check_input(input: &TemplateInput, custom: &[FilterSpec], config: &TemplateEngineConfig) -> Vec<Issue> {
@@ -181,13 +177,16 @@ fn check_settings(
             }
         }
         Settings::Document(document) => {
-            if !PAPERS.contains(&document.paper.to_ascii_lowercase().as_str()) {
+            if !PAPERS
+                .iter()
+                .any(|(name, ..)| *name == document.paper.to_ascii_lowercase())
+            {
                 let issue = Issue::new(
                     "settings.paper",
                     "invalid_paper",
                     format!("`{}` isn't a paper size.", document.paper),
                 );
-                issues.push(issue.suggest(closest(&document.paper, PAPERS.iter().copied())));
+                issues.push(issue.suggest(closest(&document.paper, PAPERS.iter().map(|(name, ..)| *name))));
             }
             if document.filename.trim().is_empty() {
                 issues.push(Issue::new("settings.filename", "required", "Give the file a name."));

@@ -322,8 +322,9 @@ Choosing the template:
 - To attach a document to an email, the email template lists the document's key in
   `attach_documents`.
 
-PDFs are made by [laravel-pdf](https://crates.io/crates/laravel-pdf) in pure Rust. Keep document
-HTML simple and table-based, as for dompdf.
+PDFs are made by [printpdf](https://crates.io/crates/printpdf) in pure Rust, with 15 mm margins.
+There's no browser to install and nothing to run on the server. Keep document HTML simple and
+table-based, as for dompdf. Images in PDFs come in 0.2; for now a PDF reads nothing but its HTML.
 
 ## Checking and saving
 

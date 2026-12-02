@@ -16,8 +16,8 @@ categories = ["template-engine", "email", "web-programming"]
 include = ["src/**", "database/migrations/**", "build.rs", "Cargo.toml", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "CHANGELOG.md"]
 
 [features]
-## Renders documents as PDF with laravel-pdf.
-pdf = ["dep:laravel-pdf"]
+## Renders documents as PDF with printpdf, in pure Rust.
+pdf = ["dep:printpdf"]
 ## Enables Laravel's SQLite driver. Applications usually enable their driver on `laravel-rust`
 ## themselves, so these features only matter when nothing else selects a driver.
 sqlite = ["laravel-rust/database-sqlite"]
@@ -29,7 +29,7 @@ mysql = ["laravel-rust/database-mysql"]
 [dependencies]
 laravel-template-engine-macros = { version = "=0.1.0", path = "macros" }
 laravel-rust = { version = "0.1.4", default-features = false, features = ["database"] }
-laravel-pdf = { version = "0.2", optional = true }
+printpdf = { version = "0.13", optional = true, default-features = false, features = ["html"] }
 minijinja = { version = "~3.1", default-features = false, features = ["builtins", "debug", "fuel", "std_collections", "unstable_machinery"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
