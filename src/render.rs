@@ -191,28 +191,77 @@ fn file_name(name: &str, extension: &str) -> String {
     }
 }
 
+/// Paper sizes in millimeters, portrait.
+pub(crate) const PAPERS: &[(&str, f32, f32)] = &[
+    ("a0", 841.0, 1189.0),
+    ("a1", 594.0, 841.0),
+    ("a2", 420.0, 594.0),
+    ("a3", 297.0, 420.0),
+    ("a4", 210.0, 297.0),
+    ("a5", 148.0, 210.0),
+    ("a6", 105.0, 148.0),
+    ("letter", 215.9, 279.4),
+    ("legal", 215.9, 355.6),
+    ("tabloid", 279.4, 431.8),
+    ("ledger", 431.8, 279.4),
+];
+
+/// The margin on every side of a PDF page, in millimeters.
+#[cfg(feature = "pdf")]
+const MARGIN: f32 = 15.0;
+
 #[cfg(feature = "pdf")]
 fn pdf(html: &str, settings: &DocumentSettings) -> laravel::Result<Vec<u8>> {
-    use laravel_pdf::{Format, Pdf};
-    let format = match settings.paper.to_ascii_lowercase().as_str() {
-        "letter" => Format::Letter,
-        "legal" => Format::Legal,
-        "tabloid" => Format::Tabloid,
-        "ledger" => Format::Ledger,
-        "a0" => Format::A0,
-        "a1" => Format::A1,
-        "a2" => Format::A2,
-        "a3" => Format::A3,
-        "a5" => Format::A5,
-        "a6" => Format::A6,
-        _ => Format::A4,
+    use std::collections::BTreeMap;
+
+    use printpdf::{GeneratePdfOptions, PdfDocument, PdfSaveOptions};
+
+    let paper = settings.paper.to_ascii_lowercase();
+    let (_, width, height) = PAPERS
+        .iter()
+        .find(|(name, ..)| *name == paper)
+        .copied()
+        .unwrap_or(PAPERS[4]);
+    let (width, height) = match settings.orientation {
+        Orientation::Portrait => (width, height),
+        Orientation::Landscape => (height, width),
     };
-    let pdf = Pdf::html(html).format(format);
-    let pdf = match settings.orientation {
-        Orientation::Portrait => pdf.portrait(),
-        Orientation::Landscape => pdf.landscape(),
+    let options = GeneratePdfOptions {
+        page_width: Some(width),
+        page_height: Some(height),
+        margin_top: Some(MARGIN),
+        margin_right: Some(MARGIN),
+        margin_bottom: Some(MARGIN),
+        margin_left: Some(MARGIN),
+        show_page_numbers: None,
+        header_text: None,
+        footer_text: None,
+        skip_first_page: None,
     };
-    pdf.generate_pdf_content()
+    // No images and no fonts are handed over, so a document can't make the renderer read anything.
+    let mut warnings = Vec::new();
+    let document = PdfDocument::from_html(
+        without_doctype(html),
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &options,
+        &mut warnings,
+    )
+    .map_err(|e| TemplateError::Render(format!("the PDF: {e}")))?;
+    Ok(document.save(&PdfSaveOptions::default(), &mut warnings))
+}
+
+/// The HTML without a leading `<!DOCTYPE ...>`, which the PDF renderer's XML parser rejects.
+#[cfg(feature = "pdf")]
+fn without_doctype(html: &str) -> &str {
+    let trimmed = html.trim_start();
+    if trimmed
+        .get(..9)
+        .is_some_and(|start| start.eq_ignore_ascii_case("<!doctype"))
+    {
+        return trimmed.split_once('>').map_or("", |(_, rest)| rest);
+    }
+    trimmed
 }
 
 #[cfg(not(feature = "pdf"))]

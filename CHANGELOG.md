@@ -37,7 +37,7 @@ First release.
   - the recipient's language with fallbacks;
   - inlined CSS and a plain text version;
   - generated documents and files as attachments.
-- Documents as HTML or PDF (the `pdf` feature, with laravel-pdf), for download or as
+- Documents as HTML or PDF (the `pdf` feature, with printpdf), for download or as
   attachments.
 - `templates::preview` with example data, `templates::send_test` to one address,
   `templates::check`, `templates::create` and `templates::update`.
@@ -52,6 +52,7 @@ First release.
   - layouts and branding per tenant;
   - exporting and importing templates between environments;
   - highlighting the conditions that matched in previews;
+  - images and fonts in PDF documents;
   - Typst documents.
 - 0.3:
   - SMS, Telegram and push channels through Laravel Rust's notification channels;
