@@ -60,6 +60,7 @@ mod sandbox;
 mod schema;
 mod template;
 pub mod templates;
+pub mod transfer;
 mod validate;
 
 use std::sync::Arc;
