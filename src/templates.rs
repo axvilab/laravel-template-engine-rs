@@ -3,11 +3,12 @@
 use laravel::db::Json;
 use laravel::model::{create, update};
 
-use crate::assets::{Assets, assets, inline_images};
+use crate::assets::{assets, inline_images};
 use crate::config::config;
 use crate::mail::deliver;
-use crate::render::{RenderedMail, pick_locale, render_document, sandbox};
-use crate::sandbox::FilterSpec;
+use crate::notification::{RenderedText, settings_channel};
+use crate::render::{RenderedMail, pick_locale, render_document, render_text, sandbox};
+use crate::sandbox::Escape;
 use crate::schema::find_type;
 use crate::template::{Kind, Settings, Template, TemplateInput};
 use crate::validate::{Issue, check_input};
@@ -22,13 +23,7 @@ use crate::{Document, Recipient, TemplateError};
 /// Fails when the database can't be read to check attached documents.
 pub async fn check(input: &TemplateInput) -> laravel::Result<Vec<Issue>> {
     let assets = assets().await?;
-    let mut issues = check_input(
-        input,
-        &specs(&assets),
-        &assets.image_names(),
-        &assets.layout_names(),
-        &config(),
-    );
+    let mut issues = check_input(input, &assets, &config());
     if let Settings::Mail(mail) = &input.settings {
         for (i, id) in mail.attach_documents.iter().enumerate() {
             let field = format!("settings.attach_documents.{i}");
@@ -45,6 +40,27 @@ pub async fn check(input: &TemplateInput) -> laravel::Result<Vec<Issue>> {
                     format!("There's no document template {id}."),
                 )),
             }
+        }
+    }
+    if let Some(channel) = settings_channel(&input.settings).filter(|_| input.is_active) {
+        // A channel method returns one message, so one active template per type and channel.
+        let others = Template::query()
+            .filter(
+                Template::type_key.eq(input.type_key.as_str())
+                    & Template::kind.eq(Kind::Notification)
+                    & Template::is_active.eq(true),
+            )
+            .get()
+            .await?;
+        if let Some(other) = others
+            .iter()
+            .find(|t| t.name != input.name && t.settings.get("channel").and_then(|c| c.as_str()) == Some(channel))
+        {
+            let message = format!(
+                "The active template `{}` already writes for `{channel}`; turn one of them off.",
+                other.name
+            );
+            issues.push(issue("settings.channel".to_owned(), "duplicate_channel", message));
         }
     }
     Ok(issues)
@@ -118,11 +134,14 @@ pub async fn update(mut template: Template, input: TemplateInput) -> laravel::Re
 
 /// A rendered preview.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Preview {
     /// An email: subject, HTML and text.
     Mail(RenderedMail),
     /// A document. With the `pdf` feature its bytes are the PDF; its `html` is there either way.
     Document(Document),
+    /// A notification's text.
+    Notification(RenderedText),
 }
 
 /// Renders a template, saved or not, with its type's example data, in `locale` or the closest
@@ -134,13 +153,7 @@ pub enum Preview {
 /// [`TemplateError::Render`] when it doesn't render.
 pub async fn preview(input: &TemplateInput, locale: Option<&str>) -> laravel::Result<Preview> {
     let assets = assets().await?;
-    let issues = check_input(
-        input,
-        &specs(&assets),
-        &assets.image_names(),
-        &assets.layout_names(),
-        &config(),
-    );
+    let issues = check_input(input, &assets, &config());
     if !issues.is_empty() {
         return Err(TemplateError::Invalid(issues).into());
     }
@@ -161,11 +174,16 @@ pub async fn preview(input: &TemplateInput, locale: Option<&str>) -> laravel::Re
         Settings::Document(settings) => Ok(Preview::Document(render_document(
             &sandbox, chosen, content, settings, &data, &assets,
         )?)),
+        Settings::Notification(_) => Ok(Preview::Notification(RenderedText {
+            locale: chosen.to_owned(),
+            subject: render_text(&sandbox, "subject", &content.subject, &data, Escape::None)?
+                .trim()
+                .to_owned(),
+            body: render_text(&sandbox, "body", &content.body, &data, Escape::None)?
+                .trim()
+                .to_owned(),
+        })),
     }
-}
-
-fn specs(assets: &Assets) -> Vec<FilterSpec> {
-    assets.filters.iter().map(|f| f.spec.clone()).collect()
 }
 
 /// Sends a saved email template to `address` only, with its type's example data, now rather than

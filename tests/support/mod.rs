@@ -139,7 +139,8 @@ pub fn configure(connection: ConnectionConfig) -> ApplicationBuilder {
                 TemplateEngineServiceProvider::new()
                     .filter(sku_filter())
                     .image("logo", png())
-                    .layout("brand", BRAND_LAYOUT),
+                    .layout("brand", BRAND_LAYOUT)
+                    .channel("telegram", "Telegram"),
             );
         })
 }

@@ -275,7 +275,7 @@ async fn build(
 ) -> Result<(Message, String), BuildError> {
     let settings = match template.typed_settings() {
         Ok(Settings::Mail(settings)) => settings,
-        Ok(Settings::Document(_)) => return Err((None, laravel::Error::msg("the template isn't an email template"))),
+        Ok(_) => return Err((None, laravel::Error::msg("the template isn't an email template"))),
         Err(error) => return Err((None, error)),
     };
     let assets = assets().await.map_err(|e| (None, e))?;
@@ -345,7 +345,7 @@ pub(crate) async fn render_for(
         .ok_or_else(|| TemplateError::Render("the template has no text".to_owned()))?;
     let layout = match template.typed_settings()? {
         Settings::Mail(settings) => settings.layout,
-        Settings::Document(_) => None,
+        _ => None,
     };
     let rendered = render_mail(
         &sandbox(locale, assets, &config),

@@ -30,6 +30,7 @@ draw the editor with whatever your application uses.
 - [Template types](#template-types)
 - [Recipients and languages](#recipients-and-languages)
 - [Documents](#documents)
+- [Notifications: SMS, Slack, Telegram and any channel](#notifications-sms-slack-telegram-and-any-channel)
 - [Pictures and fonts](#pictures-and-fonts)
 - [Layouts](#layouts)
 - [Checking and saving](#checking-and-saving)
@@ -64,6 +65,8 @@ draw the editor with whatever your application uses.
 - **Emails through the queue.** Each email is rendered in the worker, so it uses the template as
   it is when the email goes out. CSS is inlined for email clients, and the plain text version is
   made for you.
+- **Notification texts for any channel.** SMS, Slack, and any channel a package adds, such as
+  Telegram. People write the text; Laravel's notifications deliver it.
 - **Documents.** The same templates render to HTML or PDF (with the `pdf` feature), for download
   or as attachments.
 - **An editor API.** The variable tree as JSON, the filters, a syntax cheat sheet, previews with
@@ -336,6 +339,64 @@ PDFs are made by [printpdf](https://crates.io/crates/printpdf) in pure Rust, wit
 There's no browser to install and nothing to run on the server. Keep document HTML simple and
 table-based, as for dompdf. Text in any script works: the font is embedded in the PDF.
 
+## Notifications: SMS, Slack, Telegram and any channel
+
+The package doesn't deliver notifications and isn't tied to any messenger. It writes the text,
+and your Laravel notification sends it over whatever channel your application has:
+- Laravel's own `sms` and `slack`;
+- a package channel, such as Telegram, Discord or push.
+
+People manage the text of each channel in each language. Routing (phone numbers, chat IDs),
+queues and retries stay with Laravel.
+
+A notification template is the text for one channel, chosen in its settings. The text is plain,
+not HTML, and may have a title, for channels such as push. Each type has at most one active
+template per channel, because a channel method returns one message.
+
+Add the channels your application uses on top of `sms` and `slack`, so the editor can offer them
+and the check can catch typos:
+
+```rust
+TemplateEngineServiceProvider::new().channel("telegram", "Telegram")
+```
+
+Load the texts before sending, and render them in the notification's channel methods, which
+can't wait for the database:
+
+```rust
+use laravel::notification;
+use laravel_template_engine::NotificationTexts;
+
+pub struct OrderShippedNotice {
+    pub texts: NotificationTexts,
+}
+
+#[notification]
+impl OrderShippedNotice {
+    fn sms(&self, user: &User) -> laravel::Result<String> {
+        self.texts.text("sms", user.locale.as_deref())
+    }
+
+    #[via(Telegram)]
+    fn telegram(&self, user: &User) -> laravel::Result<TelegramMessage> {
+        Ok(TelegramMessage::new(self.texts.text("telegram", user.locale.as_deref())?))
+    }
+}
+
+// Where the order ships:
+let texts = laravel_template_engine::notification(&OrderShipped { customer, order }).await?;
+notification::to(&user).queue(OrderShippedNotice { texts }).await?;
+```
+
+How the methods behave:
+- `text(channel, locale)` gives the text in that language or the closest one. It fails with
+  `TemplateError::NoNotification` when no active template writes for the channel, which stops
+  the notification.
+- `render(channel, locale)` returns `None` in that case, along with the title and the language
+  used.
+- `texts.channels()` lists the channels that have a template, for a `channels` method that
+  sends only where someone wrote a text.
+
 ## Pictures and fonts
 
 Add the pictures templates may show, such as a logo or a signature, on the provider:
@@ -454,6 +515,7 @@ The codes are:
 | `unknown_recipient`, `invalid_address` | Recipients |
 | `unknown_document`, `invalid_paper`, `pdf_disabled`, `out_of_range`, `invalid_font` | Documents |
 | `unknown_image`, `remote_image`, `unknown_layout` | Pictures and layouts |
+| `unknown_channel`, `duplicate_channel` | Notifications |
 | `unknown_locale`, `unknown_type` | Languages and template types |
 
 ## Previews and test sends

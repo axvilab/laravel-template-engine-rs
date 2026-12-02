@@ -8,6 +8,7 @@ use minijinja::machinery::{Span, parse};
 use minijinja::syntax::SyntaxConfig;
 use serde::Serialize;
 
+use crate::assets::Assets;
 use crate::config::TemplateEngineConfig;
 use crate::filters::{self, category_name, check_date_format, plural_categories};
 use crate::render::PAPERS;
@@ -75,18 +76,13 @@ struct Context<'a> {
     filters: &'a [FilterSpec],
     images: &'a [String],
     layouts: &'a [String],
+    channels: &'a [String],
     /// Whether pictures end up in a PDF, which can't load them from the internet.
     pdf: bool,
     config: &'a TemplateEngineConfig,
 }
 
-pub(crate) fn check_input(
-    input: &TemplateInput,
-    custom: &[FilterSpec],
-    images: &[String],
-    layouts: &[String],
-    config: &TemplateEngineConfig,
-) -> Vec<Issue> {
+pub(crate) fn check_input(input: &TemplateInput, assets: &Assets, config: &TemplateEngineConfig) -> Vec<Issue> {
     let mut issues = Vec::new();
     let Some(info) = find_type(&input.type_key) else {
         let keys: Vec<String> = crate::schema::types().iter().map(|t| t.key.to_owned()).collect();
@@ -110,13 +106,17 @@ pub(crate) fn check_input(
     }
 
     let mut filters = filters::builtin();
-    filters.extend(custom.iter().cloned());
+    filters.extend(assets.filters.iter().map(|f| f.spec.clone()));
+    let images = assets.image_names();
+    let layouts = assets.layout_names();
+    let channels = assets.channel_names();
     let pdf = matches!(&input.settings, Settings::Document(d) if d.format == DocumentFormat::Pdf);
     let ctx = Context {
         info: &info,
         filters: &filters,
-        images,
-        layouts,
+        images: &images,
+        layouts: &layouts,
+        channels: &channels,
         pdf,
         config,
     };
@@ -146,6 +146,15 @@ pub(crate) fn check_input(
                 locale,
             );
         }
+        if input.kind() == Kind::Notification && !content.subject.is_empty() {
+            check_text(
+                &mut issues,
+                &format!("{prefix}.subject"),
+                &content.subject,
+                &ctx,
+                locale,
+            );
+        }
         if content.body.trim().is_empty() {
             issues.push(Issue::new(format!("{prefix}.body"), "required", "Write the text."));
         }
@@ -166,6 +175,7 @@ fn check_settings(issues: &mut Vec<Issue>, input: &TemplateInput, ctx: &Context<
     let layout = match &input.settings {
         Settings::Mail(mail) => mail.layout.as_deref(),
         Settings::Document(document) => document.layout.as_deref(),
+        _ => None,
     };
     if let Some(name) = layout.filter(|name| !ctx.layouts.iter().any(|l| l == name)) {
         let message = if ctx.layouts.is_empty() {
@@ -224,6 +234,27 @@ fn check_settings(issues: &mut Vec<Issue>, input: &TemplateInput, ctx: &Context<
                     "pdf_disabled",
                     "PDF documents need the `pdf` feature of laravel-template-engine; choose HTML or turn it on.",
                 ));
+            }
+        }
+        Settings::Notification(notification) => {
+            let channel = notification.channel.trim();
+            if channel.is_empty() {
+                issues.push(Issue::new(
+                    "settings.channel",
+                    "required",
+                    "Choose the channel the text is for.",
+                ));
+            } else if !ctx.channels.iter().any(|c| c == channel) {
+                let message = format!(
+                    "There's no channel `{channel}`. The channels are: {}.",
+                    ctx.channels
+                        .iter()
+                        .map(|c| format!("`{c}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+                let suggestion = closest(channel, ctx.channels.iter().map(String::as_str));
+                issues.push(Issue::new("settings.channel", "unknown_channel", message).suggest(suggestion));
             }
         }
     }

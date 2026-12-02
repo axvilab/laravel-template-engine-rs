@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::template::{Content, DocumentFormat, DocumentSettings, MailSettings, Margins, Orientation, Settings};
+use crate::template::{
+    Content, DocumentFormat, DocumentSettings, MailSettings, Margins, NotificationSettings, Orientation, Settings,
+};
 
 /// A template a type comes with. `laravel template-engine:install-defaults` creates it when the
 /// type has no template of that name, so the changes people make later are never overwritten.
@@ -38,6 +40,17 @@ impl DefaultTemplate {
     #[must_use]
     pub fn document(name: impl Into<String>) -> Self {
         Self::new(name, Settings::Document(DocumentSettings::default()))
+    }
+
+    /// A notification template for `channel`, such as `sms` or `telegram`.
+    #[must_use]
+    pub fn notification(name: impl Into<String>, channel: impl Into<String>) -> Self {
+        Self::new(
+            name,
+            Settings::Notification(NotificationSettings {
+                channel: channel.into(),
+            }),
+        )
     }
 
     fn new(name: impl Into<String>, settings: Settings) -> Self {
@@ -121,6 +134,7 @@ impl DefaultTemplate {
         match &mut self.settings {
             Settings::Mail(settings) => settings.layout = layout,
             Settings::Document(settings) => settings.layout = layout,
+            Settings::Notification(_) => {}
         }
         self
     }

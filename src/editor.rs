@@ -21,6 +21,7 @@ pub const CHEAT_SHEET: &str = include_str!("cheat_sheet.md");
 /// - `images`: the pictures templates can show with `<img src="name">`: name, type and size;
 /// - `fonts`: the font families PDF documents can use;
 /// - `layouts`: the names of the layouts templates can choose;
+/// - `channels`: the channels notification templates can write for, `sms` and `slack` first;
 /// - `cheat_sheet`: [`CHEAT_SHEET`].
 ///
 /// # Errors
@@ -37,6 +38,11 @@ pub async fn schema() -> laravel::Result<serde_json::Value> {
         .collect();
     let fonts: Vec<&str> = assets.fonts.iter().map(|font| font.family.as_str()).collect();
     let layouts = assets.layout_names();
+    let channels: Vec<serde_json::Value> = crate::notification::builtin_channels()
+        .iter()
+        .chain(assets.channels.iter())
+        .map(|channel| json!({ "name": channel.name, "description": channel.description }))
+        .collect();
     let types = types()
         .iter()
         .map(crate::TypeInfo::to_json)
@@ -48,6 +54,7 @@ pub async fn schema() -> laravel::Result<serde_json::Value> {
         "images": images,
         "fonts": fonts,
         "layouts": layouts,
+        "channels": channels,
         "cheat_sheet": CHEAT_SHEET,
     }))
 }

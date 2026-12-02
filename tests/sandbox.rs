@@ -18,7 +18,7 @@ async fn render(app: &Application, body: &str) -> Result<String, String> {
         .await;
     match preview {
         Ok(Preview::Mail(mail)) => Ok(mail.html),
-        Ok(Preview::Document(_)) => Err("a document".to_owned()),
+        Ok(_) => Err("not an email".to_owned()),
         Err(error) => match error.downcast_ref::<TemplateError>() {
             Some(TemplateError::Render(message)) => Err(message.clone()),
             _ => Err(error.to_string()),

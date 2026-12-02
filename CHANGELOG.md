@@ -4,9 +4,21 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-03
 
 ### Added
+
+- Notification templates (`Kind::Notification`): the text of a notification for one channel,
+  such as `sms`, `slack` or `telegram`, in every language. Laravel's notifications deliver them
+  over any channel the application has:
+  - `laravel_template_engine::notification(&data)` loads a type's texts;
+  - `NotificationTexts::text` and `render` give a channel's text in the recipient's language,
+    inside a notification's channel methods.
+  - `TemplateEngineServiceProvider::channel` adds the application's channels to `sms` and
+    `slack`.
+  - The checks are `unknown_channel` (with the closest name) and `duplicate_channel` (one active
+    template per type and channel). Previews return `Preview::Notification`, and
+    `editor::schema()` lists the channels.
 
 - `laravel template-engine:export` and `template-engine:import`, and `transfer::export` and
   `transfer::import`:
@@ -15,6 +27,10 @@ All notable changes to this package are documented here. The format follows
     changing anything;
   - attached documents travel by name;
   - every template is checked, and the ones that don't fit are left out with the reasons.
+
+### Changed
+
+- `Kind`, `Settings` and `Preview` are `#[non_exhaustive]` and have a notification variant.
 
 ## [0.2.0] - 2026-12-03
 

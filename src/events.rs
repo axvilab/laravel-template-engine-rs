@@ -25,7 +25,7 @@ pub struct TemplateMessageSent {
     pub template_id: i64,
     /// The template type.
     pub type_key: String,
-    /// Always [`Kind::Mail`] for now; other channels come later.
+    /// Always [`Kind::Mail`]: notifications are sent by the application's Laravel notification.
     pub kind: Kind,
     /// The language of the text that was used.
     pub locale: String,
@@ -42,7 +42,7 @@ pub struct TemplateMessageFailed {
     pub template_id: i64,
     /// The template type.
     pub type_key: String,
-    /// Always [`Kind::Mail`] for now.
+    /// Always [`Kind::Mail`].
     pub kind: Kind,
     /// The language of the text, when it was chosen before the failure.
     pub locale: Option<String>,
