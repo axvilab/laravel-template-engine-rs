@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::template::{Content, DocumentFormat, DocumentSettings, MailSettings, Orientation, Settings};
+use crate::template::{Content, DocumentFormat, DocumentSettings, MailSettings, Margins, Orientation, Settings};
 
 /// A template a type comes with. `laravel template-engine:install-defaults` creates it when the
 /// type has no template of that name, so the changes people make later are never overwritten.
@@ -112,6 +112,39 @@ impl DefaultTemplate {
     #[must_use]
     pub fn landscape(self) -> Self {
         self.document_settings(|d| d.orientation = Orientation::Landscape)
+    }
+
+    /// The layout the text goes into, by the name it was registered under.
+    #[must_use]
+    pub fn layout(mut self, layout: impl Into<String>) -> Self {
+        let layout = Some(layout.into());
+        match &mut self.settings {
+            Settings::Mail(settings) => settings.layout = layout,
+            Settings::Document(settings) => settings.layout = layout,
+        }
+        self
+    }
+
+    /// A PDF document's margins.
+    #[must_use]
+    pub fn margins(self, margins: Margins) -> Self {
+        self.document_settings(|d| d.margins = margins)
+    }
+
+    /// A document's font and its size in points.
+    #[must_use]
+    pub fn font(self, family: impl Into<String>, size: f32) -> Self {
+        let family = family.into();
+        self.document_settings(|d| {
+            d.font_family = Some(family);
+            d.font_size = Some(size);
+        })
+    }
+
+    /// A document's line spacing, as a multiple of the font size.
+    #[must_use]
+    pub fn line_height(self, height: f32) -> Self {
+        self.document_settings(|d| d.line_height = Some(height))
     }
 
     fn mail_settings(mut self, change: impl FnOnce(&mut MailSettings)) -> Self {

@@ -1,7 +1,7 @@
 //! Making documents from templates.
 
 use crate::TemplateError;
-use crate::images::assets;
+use crate::assets::assets;
 use crate::mail::rendered_event;
 use crate::render::{Document, current_config, pick_locale, render_document, sandbox};
 use crate::schema::TemplateType;

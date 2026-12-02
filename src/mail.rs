@@ -5,8 +5,8 @@ use laravel::queue::Queueable;
 use laravel::queue::job;
 use serde::{Deserialize, Serialize};
 
+use crate::assets::{Assets, assets, embed_images};
 use crate::events::{TemplateMessageFailed, TemplateMessageSent, TemplateRendered};
-use crate::images::{Assets, assets, embed_images};
 use crate::render::{RenderedMail, current_config, pick_locale, render_document, render_mail, sandbox};
 use crate::schema::TemplateType;
 use crate::template::{Kind, Settings, Template};
@@ -343,7 +343,17 @@ pub(crate) async fn render_for(
     let config = current_config();
     let (locale, content) = pick_locale(&template.content.0, wanted, &config.locale)
         .ok_or_else(|| TemplateError::Render("the template has no text".to_owned()))?;
-    let rendered = render_mail(&sandbox(locale, assets, &config), locale, content, data)?;
+    let layout = match template.typed_settings()? {
+        Settings::Mail(settings) => settings.layout,
+        Settings::Document(_) => None,
+    };
+    let rendered = render_mail(
+        &sandbox(locale, assets, &config),
+        locale,
+        content,
+        data,
+        assets.layout(layout.as_deref()),
+    )?;
     rendered_event(template, locale).await?;
 
     let mut documents = Vec::new();

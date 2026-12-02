@@ -31,6 +31,7 @@ draw the editor with whatever your application uses.
 - [Recipients and languages](#recipients-and-languages)
 - [Documents](#documents)
 - [Pictures and fonts](#pictures-and-fonts)
+- [Layouts](#layouts)
 - [Checking and saving](#checking-and-saving)
 - [Previews and test sends](#previews-and-test-sends)
 - [Building the editor yourself](#building-the-editor-yourself)
@@ -307,6 +308,12 @@ A document template has the same text by language, and these settings:
 | `paper` | `a4` (default), `a3`, `a5`, `a6`, `letter`, `legal`, … |
 | `orientation` | `portrait` or `landscape` |
 | `filename` | A template itself, such as `invoice-{{ order.number }}`; the extension is added |
+| `layout` | A [layout](#layouts) the text goes into |
+| `margins` | `{"top": 15, "right": 15, "bottom": 15, "left": 15}`, in millimeters, for PDFs |
+| `font_family`, `font_size`, `line_height` | The text's font, its size in points and the line spacing, such as `"Times New Roman"`, `12`, `1.15` |
+
+The font, size and spacing go into a `<style>` block at the top, so people don't repeat them in
+every template. A template's own CSS still wins.
 
 Render one for a download:
 
@@ -362,6 +369,41 @@ The check refuses a picture that won't show, and suggests the closest name:
 Fonts are for PDFs: `font-family: Inter` uses the font registered as `Inter`. Without one, PDFs
 use a system font, or the renderer's own when the server has none.
 
+## Layouts
+
+A layout is the part every email or document shares: the header with the logo, the footer with
+the company's details, the styles. Developers add layouts in code, and a template chooses one in
+its settings (`"layout": "brand"`). People then write only the text:
+
+```rust
+TemplateEngineServiceProvider::new()
+    .image("logo", include_bytes!("../resources/images/logo.png").to_vec())
+    .layout("brand", include_str!("../resources/layouts/brand.html"))
+```
+
+```html
+<!-- resources/layouts/brand.html -->
+<style>
+  .header { border-bottom: 2px solid #0a6; padding-bottom: 8px }
+  .footer { color: #777; font-size: 12px }
+</style>
+<div class="header"><img src="logo" alt="Acme" style="width: 40mm"></div>
+{{ content }}
+<div class="footer">
+  {% if locale == "uk" %}ТОВ «Акме», Київ{% else %}Acme Ltd., Kyiv{% endif %}
+</div>
+```
+
+A layout sees three variables:
+- `content`: the template's HTML;
+- `subject`: the email's subject, empty for documents;
+- `locale`: the language of the text.
+
+Layouts render in the same sandbox as templates, and their CSS is inlined into emails like the
+templates' own. A layout that doesn't parse, or doesn't show `{{ content }}`, stops the
+application at startup. A template that names a layout that doesn't exist fails the check with
+`unknown_layout` and the closest name. `editor::schema()` lists the layouts.
+
 ## Checking and saving
 
 Write templates through `templates::create` and `templates::update`. They check the template
@@ -409,7 +451,8 @@ The codes are:
 | `too_deep`, `too_long` | Nesting and length limits |
 | `required` | Missing names, text or recipients |
 | `unknown_recipient`, `invalid_address` | Recipients |
-| `unknown_document`, `invalid_paper`, `pdf_disabled` | Documents |
+| `unknown_document`, `invalid_paper`, `pdf_disabled`, `out_of_range`, `invalid_font` | Documents |
+| `unknown_image`, `remote_image`, `unknown_layout` | Pictures and layouts |
 | `unknown_locale`, `unknown_type` | Languages and template types |
 
 ## Previews and test sends
@@ -576,13 +619,14 @@ Change settings in code with `config.section_mut::<TemplateEngineConfig>()` in `
 
 ## Roadmap
 
-- **0.2**
-  - Global blocks: company details, signature, footer.
+- **0.3**
+  - Global blocks people edit: company details, signature, footer.
   - Layouts and branding per tenant.
   - Exporting and importing templates between environments.
   - Highlighting the conditions that matched in previews.
+  - Word (DOCX) documents, once a crate converts HTML to DOCX.
   - Typst documents through `typst-laravel`.
-- **0.3**
+- **0.4**
   - SMS, Telegram and push channels through Laravel Rust's notification channels.
   - Unsubscribing by message type.
 
