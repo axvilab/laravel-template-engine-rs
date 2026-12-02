@@ -7,6 +7,7 @@ use laravel::model::create;
 use crate::defaults::DefaultTemplate;
 use crate::schema::types;
 use crate::template::{Settings, Template};
+use crate::transfer::{self, ExportFile, ImportOptions, Outcome};
 
 /// Create the templates the template types come with. Templates that already exist (by type
 /// and name) are left as they are, so changes people made are kept.
@@ -71,4 +72,67 @@ async fn install(type_key: &str, default: DefaultTemplate, console: &mut Console
     .await?;
     console.info(format!("Created {type_key}: {name}"));
     Ok(true)
+}
+
+/// Write the templates to a JSON file, to import them in another environment.
+#[command("template-engine:export")]
+pub async fn export(
+    /// Only the templates of this type, such as `order.placed`.
+    #[arg(long = "type")]
+    type_key: Option<String>,
+    /// The file to write. Without it, the JSON goes to the output.
+    #[arg(long)]
+    path: Option<String>,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let file = transfer::export(type_key.as_deref()).await?;
+    let json = serde_json::to_string_pretty(&file).map_err(|e| laravel::Error::msg(e.to_string()))?;
+    match path {
+        Some(path) => {
+            std::fs::write(&path, json).map_err(|e| laravel::Error::msg(format!("can't write `{path}`: {e}")))?;
+            console.success(format!("Exported {} template(s) to {path}.", file.templates.len()));
+        }
+        None => console.line(json),
+    }
+    Ok(())
+}
+
+/// Import templates from a file `template-engine:export` wrote. Templates that exist (same type
+/// and name) are kept unless `--overwrite` is given.
+#[command("template-engine:import")]
+pub async fn import(
+    /// The JSON file to read.
+    path: String,
+    /// Replace templates that already exist.
+    #[arg(long)]
+    overwrite: bool,
+    /// Report what would happen, and change nothing.
+    #[arg(long)]
+    dry_run: bool,
+    console: &mut Console,
+) -> laravel::Result<u8> {
+    let json = std::fs::read_to_string(&path).map_err(|e| laravel::Error::msg(format!("can't read `{path}`: {e}")))?;
+    let file: ExportFile =
+        serde_json::from_str(&json).map_err(|e| laravel::Error::msg(format!("`{path}` isn't an export file: {e}")))?;
+    let report = transfer::import(&file, ImportOptions { overwrite, dry_run }).await?;
+    let (created, updated) = if dry_run {
+        ("Would create", "Would update")
+    } else {
+        ("Created", "Updated")
+    };
+    for entry in &report.entries {
+        let label = format!("{}: {}", entry.type_key, entry.name);
+        match &entry.outcome {
+            Outcome::Created => console.info(format!("{created} {label}")),
+            Outcome::Updated => console.info(format!("{updated} {label}")),
+            Outcome::Kept => console.line(format!("Kept {label}")),
+            Outcome::Failed(issues) => {
+                console.error(format!("Left out {label}:"));
+                for issue in issues {
+                    console.error(format!("  {issue}"));
+                }
+            }
+        }
+    }
+    Ok(u8::from(report.has_failures()))
 }

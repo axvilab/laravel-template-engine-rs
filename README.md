@@ -35,6 +35,7 @@ draw the editor with whatever your application uses.
 - [Checking and saving](#checking-and-saving)
 - [Previews and test sends](#previews-and-test-sends)
 - [Building the editor yourself](#building-the-editor-yourself)
+- [Moving templates between environments](#moving-templates-between-environments)
 - [Your own filters](#your-own-filters)
 - [The sandbox](#the-sandbox)
 - [Events](#events)
@@ -515,6 +516,32 @@ The model is `laravel_template_engine::Template`, so lists and deletes are ordin
 ```rust
 let templates = Template::query().filter(Template::type_key.eq("order.placed")).get().await?;
 ```
+
+## Moving templates between environments
+
+People often prepare templates on staging and need the same ones in production. Export them to
+a file and import it on the other side:
+
+```shell
+laravel template-engine:export --path templates.json                 # every type
+laravel template-engine:export --type order.placed --path order.json # one type
+laravel template-engine:import templates.json --dry-run              # what would change
+laravel template-engine:import templates.json                        # create the missing ones
+laravel template-engine:import templates.json --overwrite            # replace existing ones too
+```
+
+How the import treats the file:
+- **Matching.** A template is the same as an existing one when its type and name are.
+- **Existing templates.** Without `--overwrite` they are kept as they are, so edits made in
+  production aren't lost.
+- **Attached documents.** They travel by name, because keys differ between environments.
+- **Checks.** Every template is checked as an edit would be, and saved with
+  `templates::create`/`update`, so audit packages see the change.
+- **Failures.** A template with mistakes, or of a type this application doesn't have, is left
+  out with the reasons, and the command exits with status 1.
+
+`transfer::export` and `transfer::import` do the same from code, for buttons in an editor;
+`import` returns an `ImportReport` with an `Outcome` per template.
 
 ## Your own filters
 

@@ -4,6 +4,18 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `laravel template-engine:export` and `template-engine:import`, and `transfer::export` and
+  `transfer::import`:
+  - templates move between environments as JSON, matched by type and name;
+  - existing templates are kept unless `--overwrite` is given, and `--dry-run` reports without
+    changing anything;
+  - attached documents travel by name;
+  - every template is checked, and the ones that don't fit are left out with the reasons.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added
