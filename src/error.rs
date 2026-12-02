@@ -30,6 +30,13 @@ pub enum TemplateError {
     Render(String),
     /// A PDF was asked for, but the crate's `pdf` feature is off.
     PdfDisabled,
+    /// A notification asked for a channel no active template of its type writes for.
+    NoNotification {
+        /// The template type.
+        type_key: String,
+        /// The channel.
+        channel: String,
+    },
 }
 
 impl TemplateError {
@@ -64,6 +71,9 @@ impl fmt::Display for TemplateError {
             ),
             Self::Render(message) => write!(f, "The template didn't render: {message}"),
             Self::PdfDisabled => f.write_str("PDF documents need the `pdf` feature of laravel-template-engine."),
+            Self::NoNotification { type_key, channel } => {
+                write!(f, "`{type_key}` has no active notification template for `{channel}`.")
+            }
         }
     }
 }

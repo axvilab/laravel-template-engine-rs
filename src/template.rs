@@ -11,11 +11,14 @@ use serde::{Deserialize, Serialize};
 /// What a template makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Kind {
     /// An email.
     Mail,
     /// A document, such as an invoice, in HTML or PDF.
     Document,
+    /// The text of a notification for one channel, such as `sms` or `telegram`.
+    Notification,
 }
 
 impl Kind {
@@ -25,6 +28,7 @@ impl Kind {
         match self {
             Kind::Mail => "mail",
             Kind::Document => "document",
+            Kind::Notification => "notification",
         }
     }
 }
@@ -173,13 +177,25 @@ impl Default for DocumentSettings {
     }
 }
 
+/// Which channel a notification template writes for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NotificationSettings {
+    /// The channel, such as `sms`, `slack` or `telegram`: the name the application's
+    /// notification asks for.
+    pub channel: String,
+}
+
 /// The settings of a template, by its kind.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum Settings {
     /// An email's.
     Mail(MailSettings),
     /// A document's.
     Document(DocumentSettings),
+    /// A notification's.
+    Notification(NotificationSettings),
 }
 
 impl Settings {
@@ -189,6 +205,7 @@ impl Settings {
         match kind {
             Kind::Mail => Settings::Mail(MailSettings::default()),
             Kind::Document => Settings::Document(DocumentSettings::default()),
+            Kind::Notification => Settings::Notification(NotificationSettings::default()),
         }
     }
 
@@ -206,6 +223,7 @@ impl Settings {
         Ok(match kind {
             Kind::Mail => Settings::Mail(serde_json::from_value(value)?),
             Kind::Document => Settings::Document(serde_json::from_value(value)?),
+            Kind::Notification => Settings::Notification(serde_json::from_value(value)?),
         })
     }
 
@@ -215,6 +233,7 @@ impl Settings {
         match self {
             Settings::Mail(settings) => serde_json::to_value(settings),
             Settings::Document(settings) => serde_json::to_value(settings),
+            Settings::Notification(settings) => serde_json::to_value(settings),
         }
         .unwrap_or_default()
     }
@@ -225,6 +244,7 @@ impl Settings {
         match self {
             Settings::Mail(_) => Kind::Mail,
             Settings::Document(_) => Kind::Document,
+            Settings::Notification(_) => Kind::Notification,
         }
     }
 }
@@ -311,6 +331,15 @@ impl TemplateInput {
     #[must_use]
     pub fn document(type_key: impl Into<String>, name: impl Into<String>) -> Self {
         Self::new(type_key, name, Settings::Document(DocumentSettings::default()))
+    }
+
+    /// An active notification template of `type_key` for `channel`, such as `sms`, without text.
+    #[must_use]
+    pub fn notification(type_key: impl Into<String>, name: impl Into<String>, channel: impl Into<String>) -> Self {
+        let settings = NotificationSettings {
+            channel: channel.into(),
+        };
+        Self::new(type_key, name, Settings::Notification(settings))
     }
 
     fn new(type_key: impl Into<String>, name: impl Into<String>, settings: Settings) -> Self {

@@ -128,12 +128,22 @@ pub(crate) struct Assets {
     pub images: Arc<Vec<Image>>,
     pub fonts: Arc<Vec<Font>>,
     pub layouts: Arc<Vec<Layout>>,
+    pub channels: Arc<Vec<crate::Channel>>,
 }
 
 impl Assets {
     pub(crate) fn layout(&self, name: Option<&str>) -> Option<&Layout> {
         let name = name?;
         self.layouts.iter().find(|layout| layout.name == name)
+    }
+
+    /// Laravel's own channels, then the application's.
+    pub(crate) fn channel_names(&self) -> Vec<String> {
+        crate::notification::builtin_channels()
+            .into_iter()
+            .chain(self.channels.iter().cloned())
+            .map(|channel| channel.name)
+            .collect()
     }
 
     pub(crate) fn layout_names(&self) -> Vec<String> {

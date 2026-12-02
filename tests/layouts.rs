@@ -10,6 +10,7 @@ fn with_layout(mut input: TemplateInput, layout: &str) -> TemplateInput {
     match &mut input.settings {
         Settings::Mail(mail) => mail.layout = Some(layout.into()),
         Settings::Document(document) => document.layout = Some(layout.into()),
+        _ => {}
     }
     input
 }

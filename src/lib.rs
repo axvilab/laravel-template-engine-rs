@@ -54,6 +54,7 @@ mod error;
 pub mod events;
 mod filters;
 mod mail;
+mod notification;
 mod recipient;
 mod render;
 mod sandbox;
@@ -78,13 +79,14 @@ pub use crate::defaults::DefaultTemplate;
 pub use crate::document::{PendingDocument, document};
 pub use crate::error::TemplateError;
 pub use crate::mail::{MailAttachment, PendingTemplateMail, SendTemplateMail, mail, send};
+pub use crate::notification::{Channel, NotificationTexts, RenderedText, notification};
 pub use crate::recipient::Recipient;
 pub use crate::render::{Document, RenderedMail};
 pub use crate::sandbox::{Arg, ArgKind, Filter, FilterSpec, InputKind};
 pub use crate::schema::{Describe, Field, Node, TemplateType, TypeInfo, find_type, type_of, types};
 pub use crate::template::{
-    Content, DocumentFormat, DocumentSettings, Kind, MailSettings, Margins, Orientation, Settings, Template,
-    TemplateInput,
+    Content, DocumentFormat, DocumentSettings, Kind, MailSettings, Margins, NotificationSettings, Orientation,
+    Settings, Template, TemplateInput,
 };
 pub use crate::validate::Issue;
 
@@ -103,6 +105,7 @@ pub struct TemplateEngineServiceProvider {
     images: Vec<Image>,
     fonts: Vec<Font>,
     layouts: Vec<Layout>,
+    channels: Vec<Channel>,
 }
 
 impl TemplateEngineServiceProvider {
@@ -158,6 +161,17 @@ impl TemplateEngineServiceProvider {
         self
     }
 
+    /// Lets notification templates write for `name`, such as `telegram`, on top of Laravel's
+    /// `sms` and `slack`. `description` is what the editor shows.
+    #[must_use]
+    pub fn channel(mut self, name: impl Into<String>, description: impl Into<String>) -> Self {
+        self.channels.push(Channel {
+            name: name.into(),
+            description: description.into(),
+        });
+        self
+    }
+
     /// Lets PDF documents use the TrueType or OpenType font `bytes` with `font-family: family`.
     #[must_use]
     pub fn font(mut self, family: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
@@ -182,6 +196,7 @@ impl ServiceProvider for TemplateEngineServiceProvider {
             images: Arc::new(self.images.clone()),
             fonts: Arc::new(self.fonts.clone()),
             layouts: Arc::new(self.layouts.clone()),
+            channels: Arc::new(self.channels.clone()),
         });
     }
 }
