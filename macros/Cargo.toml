@@ -1,0 +1,20 @@
+[package]
+name = "laravel-template-engine-macros"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT OR Apache-2.0"
+description = "The derive macro of laravel-template-engine"
+repository = "https://github.com/axvilab/laravel-template-engine-rs"
+documentation = "https://docs.rs/laravel-template-engine"
+keywords = ["laravel", "templates", "derive"]
+categories = ["template-engine"]
+include = ["src/**", "Cargo.toml", "LICENSE-MIT", "LICENSE-APACHE"]
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = { version = "2", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"

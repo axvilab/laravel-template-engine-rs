@@ -1,0 +1,126 @@
+//! Templates for emails, documents and notifications that your team edits, stored in the
+//! database, for [Laravel Rust](https://crates.io/crates/laravel-rust).
+//!
+//! The code declares a template type, its variables and an example; everything else (the text,
+//! the subject, the sender, who gets the email, the language) lives in the database and is
+//! changed by people without a deploy:
+//!
+//! ```no_run
+//! use laravel_template_engine::{Recipient, TemplateData};
+//! use serde::Serialize;
+//!
+//! #[derive(Serialize, TemplateData)]
+//! #[template(key = "order.placed", description = "An order was placed", example = OrderPlaced::example)]
+//! pub struct OrderPlaced {
+//!     #[template(description = "The customer")]
+//!     pub customer: Recipient,
+//!     #[template(description = "The order")]
+//!     pub order: Order,
+//! }
+//!
+//! #[derive(Serialize, TemplateData)]
+//! pub struct Order {
+//!     #[template(description = "Order number")]
+//!     pub number: String,
+//!     #[template(description = "Total")]
+//!     pub total: f64,
+//! }
+//!
+//! impl OrderPlaced {
+//!     fn example() -> Self {
+//!         Self {
+//!             customer: Recipient::new("olena@example.com").name("Olena").locale("uk"),
+//!             order: Order { number: "1042".into(), total: 1250.0 },
+//!         }
+//!     }
+//! }
+//!
+//! # async fn place(order: OrderPlaced) -> laravel::Result<()> {
+//! laravel_template_engine::send(order).await?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! Register [`TemplateEngineServiceProvider`] and run `laravel migrate`. See the README for a
+//! walkthrough.
+
+mod commands;
+mod config;
+mod defaults;
+mod document;
+pub mod editor;
+mod error;
+pub mod events;
+mod filters;
+mod mail;
+mod recipient;
+mod render;
+mod sandbox;
+mod schema;
+mod template;
+pub mod templates;
+mod validate;
+
+use std::sync::Arc;
+
+use laravel::config::{Config, Env};
+use laravel::container::Registrar;
+use laravel::foundation::ServiceProvider;
+
+pub use laravel_template_engine_macros::TemplateData;
+pub use minijinja::Value;
+
+pub use crate::config::TemplateEngineConfig;
+pub use crate::defaults::DefaultTemplate;
+pub use crate::document::{PendingDocument, document};
+pub use crate::error::TemplateError;
+pub use crate::mail::{MailAttachment, PendingTemplateMail, SendTemplateMail, mail, send};
+pub use crate::recipient::Recipient;
+pub use crate::render::{Document, RenderedMail};
+pub use crate::sandbox::{Arg, ArgKind, Filter, FilterSpec, InputKind};
+pub use crate::schema::{Describe, Field, Node, TemplateType, TypeInfo, find_type, type_of, types};
+pub use crate::template::{
+    Content, DocumentFormat, DocumentSettings, Kind, MailSettings, Orientation, Settings, Template, TemplateInput,
+};
+pub use crate::validate::Issue;
+
+use crate::render::CustomFilters;
+
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::schema::Registration;
+    pub use inventory;
+}
+
+/// Adds the package's settings, its migration, its command and the application's filters.
+#[derive(Clone, Default)]
+pub struct TemplateEngineServiceProvider {
+    filters: Vec<Filter>,
+}
+
+impl TemplateEngineServiceProvider {
+    /// The provider with the built-in filters only.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Lets templates use `filter` too.
+    #[must_use]
+    pub fn filter(mut self, filter: Filter) -> Self {
+        self.filters.push(filter);
+        self
+    }
+}
+
+impl ServiceProvider for TemplateEngineServiceProvider {
+    fn config(&self, config: &mut Config, env: &Env) {
+        config.discover(env!("CARGO_CRATE_NAME"), env);
+    }
+
+    fn register(&self, app: &mut Registrar) {
+        app.discover(env!("CARGO_CRATE_NAME"));
+        app.migrations().add(laravel::db::migrations!("database/migrations"));
+        app.instance(CustomFilters(Arc::new(self.filters.clone())));
+    }
+}

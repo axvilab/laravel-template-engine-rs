@@ -1,0 +1,55 @@
+//! What an editor UI reads: the template types, the filters and the syntax cheat sheet.
+
+use serde_json::json;
+
+use crate::filters;
+use crate::render::custom_filters;
+use crate::sandbox::{ArgKind, FilterSpec, TESTS};
+use crate::schema::types;
+
+/// The syntax cheat sheet for people editing templates, in Markdown.
+pub const CHEAT_SHEET: &str = include_str!("cheat_sheet.md");
+
+/// Everything an editor needs, as JSON:
+///
+/// - `types`: each template type with its variable tree (name, path, type, description, whether
+///   it's optional, the fields of objects and the items of lists), its recipient variables and
+///   its example data;
+/// - `filters`: name, description, example and arguments of every filter templates may use,
+///   the application's own included;
+/// - `tests`: the names `is` accepts, such as `defined`;
+/// - `cheat_sheet`: [`CHEAT_SHEET`].
+///
+/// # Errors
+///
+/// Fails when a type's example doesn't serialize.
+pub async fn schema() -> laravel::Result<serde_json::Value> {
+    let mut specs = filters::builtin();
+    specs.extend(custom_filters().await?.iter().map(|f| f.spec.clone()));
+    let types = types()
+        .iter()
+        .map(crate::TypeInfo::to_json)
+        .collect::<laravel::Result<Vec<_>>>()?;
+    Ok(json!({
+        "types": types,
+        "filters": specs.iter().map(filter_json).collect::<Vec<_>>(),
+        "tests": TESTS,
+        "cheat_sheet": CHEAT_SHEET,
+    }))
+}
+
+fn filter_json(spec: &FilterSpec) -> serde_json::Value {
+    let args: Vec<serde_json::Value> = spec
+        .args
+        .iter()
+        .map(|arg| {
+            let kind = match arg.kind {
+                ArgKind::Text => "text",
+                ArgKind::Number => "number",
+                ArgKind::Any => "any",
+            };
+            json!({ "name": arg.name, "type": kind, "required": arg.required })
+        })
+        .collect();
+    json!({ "name": spec.name, "description": spec.description, "example": spec.example, "args": args })
+}
