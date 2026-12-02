@@ -1,0 +1,226 @@
+//! Rendering stored templates.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use crate::TemplateError;
+use crate::config::{TemplateEngineConfig, config};
+use crate::sandbox::{Escape, Filter, Limits, Sandbox, to_value};
+use crate::template::{Content, DocumentFormat, DocumentSettings, Orientation};
+
+/// The application's own filters, registered on the provider.
+#[derive(Clone, Default)]
+pub(crate) struct CustomFilters(pub Arc<Vec<Filter>>);
+
+pub(crate) async fn custom_filters() -> laravel::Result<Arc<Vec<Filter>>> {
+    Ok(laravel::resolve::<CustomFilters>()
+        .await
+        .map(|f| f.0.clone())
+        .unwrap_or_default())
+}
+
+pub(crate) fn sandbox(locale: &str, custom: Arc<Vec<Filter>>, config: &TemplateEngineConfig) -> Sandbox {
+    Sandbox {
+        locale: locale.to_owned(),
+        currency: config.currency.clone(),
+        custom,
+        limits: Limits::from_config(config),
+    }
+}
+
+/// The text to use for someone who reads `wanted`: that language, else the same language without
+/// its region (`uk` for `uk-UA`), else the default language, else the first there is.
+pub(crate) fn pick_locale<'a>(
+    content: &'a BTreeMap<String, Content>,
+    wanted: Option<&str>,
+    default: &str,
+) -> Option<(&'a str, &'a Content)> {
+    let find = |locale: &str| {
+        let locale = locale.replace('_', "-").to_ascii_lowercase();
+        content
+            .iter()
+            .find(|(key, _)| key.replace('_', "-").to_ascii_lowercase() == locale)
+    };
+    let language = |locale: &str| locale.split(['-', '_']).next().unwrap_or(locale).to_owned();
+    wanted
+        .and_then(|w| find(w).or_else(|| find(&language(w))))
+        .or_else(|| find(default))
+        .or_else(|| find(&language(default)))
+        .or_else(|| content.iter().next())
+        .map(|(key, value)| (key.as_str(), value))
+}
+
+pub(crate) fn render_text(
+    sandbox: &Sandbox,
+    name: &str,
+    source: &str,
+    data: &serde_json::Value,
+    escape: Escape,
+) -> laravel::Result<String> {
+    sandbox
+        .render(name, source, &to_value(data), escape)
+        .map_err(|message| TemplateError::Render(format!("{name}: {message}")).into())
+}
+
+/// An email's parts, rendered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedMail {
+    /// The language of the text that was used.
+    pub locale: String,
+    /// The subject.
+    pub subject: String,
+    /// The HTML, with its CSS moved into `style` attributes.
+    pub html: String,
+    /// The plain text version.
+    pub text: String,
+}
+
+pub(crate) fn render_mail(
+    sandbox: &Sandbox,
+    locale: &str,
+    content: &Content,
+    data: &serde_json::Value,
+) -> laravel::Result<RenderedMail> {
+    let subject = render_text(sandbox, "subject", &content.subject, data, Escape::None)?;
+    let body = render_text(sandbox, "body", &content.body, data, Escape::Html)?;
+    let html = inline_css(&body)?;
+    let text = html_to_text(&html);
+    Ok(RenderedMail {
+        locale: locale.to_owned(),
+        subject: subject.trim().replace(['\r', '\n'], " "),
+        html,
+        text,
+    })
+}
+
+/// Moves `<style>` rules into `style` attributes, as email clients need. Remote stylesheets are
+/// never fetched.
+fn inline_css(html: &str) -> laravel::Result<String> {
+    css_inline::CSSInliner::options()
+        .load_remote_stylesheets(false)
+        .build()
+        .inline(html)
+        .map_err(|e| TemplateError::Render(format!("the email's CSS: {e}")).into())
+}
+
+fn html_to_text(html: &str) -> String {
+    html2text::from_read(html.as_bytes(), 78)
+        .unwrap_or_default()
+        .trim()
+        .to_owned()
+}
+
+/// A rendered document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Document {
+    /// The file's name, with its extension.
+    pub filename: String,
+    /// `application/pdf` or `text/html; charset=utf-8`.
+    pub content_type: String,
+    /// The file.
+    pub bytes: Vec<u8>,
+    /// The HTML the file was made from.
+    pub html: String,
+    /// The language of the text that was used.
+    pub locale: String,
+}
+
+impl Document {
+    /// A response that downloads the document.
+    pub fn into_download(self) -> laravel::http::Download {
+        laravel::http::Download::new(self.filename, self.bytes).content_type(self.content_type)
+    }
+
+    /// The document as an email attachment.
+    #[must_use]
+    pub fn into_attachment(self) -> laravel::mail::Attachment {
+        laravel::mail::Attachment::from_bytes(self.bytes, self.filename).content_type(self.content_type)
+    }
+}
+
+pub(crate) fn render_document(
+    sandbox: &Sandbox,
+    locale: &str,
+    content: &Content,
+    settings: &DocumentSettings,
+    data: &serde_json::Value,
+) -> laravel::Result<Document> {
+    let html = render_text(sandbox, "body", &content.body, data, Escape::Html)?;
+    let name = render_text(sandbox, "filename", &settings.filename, data, Escape::None)?;
+    let extension = match settings.format {
+        DocumentFormat::Pdf => "pdf",
+        DocumentFormat::Html => "html",
+    };
+    let filename = file_name(&name, extension);
+    let (bytes, content_type) = match settings.format {
+        DocumentFormat::Html => (html.clone().into_bytes(), "text/html; charset=utf-8"),
+        DocumentFormat::Pdf => (pdf(&html, settings)?, "application/pdf"),
+    };
+    Ok(Document {
+        filename,
+        content_type: content_type.to_owned(),
+        bytes,
+        html,
+        locale: locale.to_owned(),
+    })
+}
+
+/// A safe file name: no folders, no control characters, the extension added when it's missing.
+fn file_name(name: &str, extension: &str) -> String {
+    let cleaned: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim_matches(['.', ' ']).to_owned();
+    let cleaned = if cleaned.is_empty() {
+        "document".to_owned()
+    } else {
+        cleaned
+    };
+    if cleaned.to_ascii_lowercase().ends_with(&format!(".{extension}")) {
+        cleaned
+    } else {
+        format!("{cleaned}.{extension}")
+    }
+}
+
+#[cfg(feature = "pdf")]
+fn pdf(html: &str, settings: &DocumentSettings) -> laravel::Result<Vec<u8>> {
+    use laravel_pdf::{Format, Pdf};
+    let format = match settings.paper.to_ascii_lowercase().as_str() {
+        "letter" => Format::Letter,
+        "legal" => Format::Legal,
+        "tabloid" => Format::Tabloid,
+        "ledger" => Format::Ledger,
+        "a0" => Format::A0,
+        "a1" => Format::A1,
+        "a2" => Format::A2,
+        "a3" => Format::A3,
+        "a5" => Format::A5,
+        "a6" => Format::A6,
+        _ => Format::A4,
+    };
+    let pdf = Pdf::html(html).format(format);
+    let pdf = match settings.orientation {
+        Orientation::Portrait => pdf.portrait(),
+        Orientation::Landscape => pdf.landscape(),
+    };
+    pdf.generate_pdf_content()
+}
+
+#[cfg(not(feature = "pdf"))]
+fn pdf(_html: &str, _settings: &DocumentSettings) -> laravel::Result<Vec<u8>> {
+    let _ = Orientation::Portrait;
+    Err(TemplateError::PdfDisabled.into())
+}
+
+pub(crate) fn current_config() -> TemplateEngineConfig {
+    config()
+}
