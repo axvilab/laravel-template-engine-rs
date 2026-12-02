@@ -74,6 +74,7 @@ struct Context<'a> {
     info: &'a TypeInfo,
     filters: &'a [FilterSpec],
     images: &'a [String],
+    layouts: &'a [String],
     /// Whether pictures end up in a PDF, which can't load them from the internet.
     pdf: bool,
     config: &'a TemplateEngineConfig,
@@ -83,6 +84,7 @@ pub(crate) fn check_input(
     input: &TemplateInput,
     custom: &[FilterSpec],
     images: &[String],
+    layouts: &[String],
     config: &TemplateEngineConfig,
 ) -> Vec<Issue> {
     let mut issues = Vec::new();
@@ -114,6 +116,7 @@ pub(crate) fn check_input(
         info: &info,
         filters: &filters,
         images,
+        layouts,
         pdf,
         config,
     };
@@ -160,6 +163,22 @@ pub(crate) fn check_input(
 
 fn check_settings(issues: &mut Vec<Issue>, input: &TemplateInput, ctx: &Context<'_>, locale: &str) {
     let info = ctx.info;
+    let layout = match &input.settings {
+        Settings::Mail(mail) => mail.layout.as_deref(),
+        Settings::Document(document) => document.layout.as_deref(),
+    };
+    if let Some(name) = layout.filter(|name| !ctx.layouts.iter().any(|l| l == name)) {
+        let message = if ctx.layouts.is_empty() {
+            format!("There's no layout `{name}`; developers add layouts in code.")
+        } else {
+            format!("There's no layout `{name}`.")
+        };
+        let suggestion = closest(name, ctx.layouts.iter().map(String::as_str));
+        issues.push(Issue::new("settings.layout", "unknown_layout", message).suggest(suggestion));
+    }
+    if let Settings::Document(document) = &input.settings {
+        check_document_style(issues, document);
+    }
     match &input.settings {
         Settings::Mail(mail) => {
             if mail.to.is_empty() {
@@ -207,6 +226,44 @@ fn check_settings(issues: &mut Vec<Issue>, input: &TemplateInput, ctx: &Context<
                 ));
             }
         }
+    }
+}
+
+fn check_document_style(issues: &mut Vec<Issue>, document: &crate::template::DocumentSettings) {
+    let margins = document.margins;
+    for (side, value) in [
+        ("top", margins.top),
+        ("right", margins.right),
+        ("bottom", margins.bottom),
+        ("left", margins.left),
+    ] {
+        if !(0.0..=100.0).contains(&value) {
+            let message = format!("The {side} margin should be between 0 and 100 mm.");
+            issues.push(Issue::new(format!("settings.margins.{side}"), "out_of_range", message));
+        }
+    }
+    if document.font_size.is_some_and(|size| !(4.0..=72.0).contains(&size)) {
+        issues.push(Issue::new(
+            "settings.font_size",
+            "out_of_range",
+            "The font size should be between 4 and 72 points.",
+        ));
+    }
+    if document
+        .line_height
+        .is_some_and(|height| !(0.5..=4.0).contains(&height))
+    {
+        issues.push(Issue::new(
+            "settings.line_height",
+            "out_of_range",
+            "The line spacing should be between 0.5 and 4.",
+        ));
+    }
+    if let Some(family) = &document.font_family
+        && crate::render::safe_font_family(family) != family.trim()
+    {
+        let message = format!("`{family}` isn't a font name; use letters, digits, spaces, `-` and `_`.");
+        issues.push(Issue::new("settings.font_family", "invalid_font", message));
     }
 }
 
@@ -607,7 +664,7 @@ impl Checker<'_> {
 
     /// Checks the `<img src>` written in the template's own text.
     fn raw_images(&mut self, raw: &str, span: Span) {
-        for range in crate::images::image_sources(raw) {
+        for range in crate::assets::image_sources(raw) {
             let src = raw[range.clone()].trim();
             let Some(problem) = self.image_problem(src) else {
                 continue;

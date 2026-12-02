@@ -1,5 +1,5 @@
-//! Pictures and fonts the application gives templates: `<img src="logo">` shows a registered
-//! picture in emails, documents and previews.
+//! What the application gives templates: filters, pictures (`<img src="logo">`), fonts for
+//! PDFs, and layouts.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -88,15 +88,58 @@ pub struct Font {
     pub bytes: Arc<Vec<u8>>,
 }
 
-/// What the application registered on the provider: filters, pictures and fonts.
+/// A layout: shared HTML, such as a header, a footer and styles, that a template's text goes
+/// into at `{{ content }}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layout {
+    /// The name templates choose it by.
+    pub name: String,
+    /// The layout's template. It sees `content` (the template's HTML), `subject` (for emails)
+    /// and `locale`.
+    pub source: String,
+}
+
+impl Layout {
+    /// A layout called `name`.
+    ///
+    /// # Panics
+    ///
+    /// When `source` isn't a valid template or doesn't use `content`: both are mistakes in the
+    /// application's code.
+    #[must_use]
+    pub fn new(name: impl Into<String>, source: impl Into<String>) -> Self {
+        let name = name.into();
+        let source = source.into();
+        if let Err(error) = minijinja::machinery::parse(&source, &name, minijinja::syntax::SyntaxConfig::default()) {
+            panic!("laravel-template-engine: the layout `{name}` isn't a valid template: {error}");
+        }
+        assert!(
+            source.contains("content"),
+            "laravel-template-engine: the layout `{name}` doesn't show `{{{{ content }}}}`"
+        );
+        Self { name, source }
+    }
+}
+
+/// What the application registered on the provider: filters, pictures, fonts and layouts.
 #[derive(Clone, Default)]
 pub(crate) struct Assets {
     pub filters: Arc<Vec<Filter>>,
     pub images: Arc<Vec<Image>>,
     pub fonts: Arc<Vec<Font>>,
+    pub layouts: Arc<Vec<Layout>>,
 }
 
 impl Assets {
+    pub(crate) fn layout(&self, name: Option<&str>) -> Option<&Layout> {
+        let name = name?;
+        self.layouts.iter().find(|layout| layout.name == name)
+    }
+
+    pub(crate) fn layout_names(&self) -> Vec<String> {
+        self.layouts.iter().map(|layout| layout.name.clone()).collect()
+    }
+
     pub(crate) fn image(&self, name: &str) -> Option<&Image> {
         self.images.iter().find(|image| image.name == name)
     }

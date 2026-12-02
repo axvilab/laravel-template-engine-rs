@@ -108,6 +108,10 @@ impl DailyReport {
     }
 }
 
+/// The layout most layout tests use.
+pub const BRAND_LAYOUT: &str =
+    r#"<style>.brand { color: #00aa66 }</style><div class="brand">ACME</div>{{ content }}<p>lang={{ locale }}</p>"#;
+
 /// A 1×1 PNG.
 pub fn png() -> Vec<u8> {
     use base64::Engine;
@@ -134,7 +138,8 @@ pub fn configure(connection: ConnectionConfig) -> ApplicationBuilder {
             providers.add(
                 TemplateEngineServiceProvider::new()
                     .filter(sku_filter())
-                    .image("logo", png()),
+                    .image("logo", png())
+                    .layout("brand", BRAND_LAYOUT),
             );
         })
 }

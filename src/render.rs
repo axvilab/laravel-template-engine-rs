@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use crate::TemplateError;
+use crate::assets::{Assets, Layout, inline_images};
 use crate::config::{TemplateEngineConfig, config};
-use crate::images::{Assets, inline_images};
 use crate::sandbox::{Escape, Limits, Sandbox, to_value};
 use crate::template::{Content, DocumentFormat, DocumentSettings, Orientation};
 
@@ -69,9 +69,11 @@ pub(crate) fn render_mail(
     locale: &str,
     content: &Content,
     data: &serde_json::Value,
+    layout: Option<&Layout>,
 ) -> laravel::Result<RenderedMail> {
     let subject = render_text(sandbox, "subject", &content.subject, data, Escape::None)?;
     let body = render_text(sandbox, "body", &content.body, data, Escape::Html)?;
+    let body = apply_layout(sandbox, layout, body, &subject, locale)?;
     let html = inline_css(&body)?;
     let text = html_to_text(&html);
     Ok(RenderedMail {
@@ -80,6 +82,64 @@ pub(crate) fn render_mail(
         html,
         text,
     })
+}
+
+/// `body` inside `layout`, which sees it as `content`, with `subject` and `locale`.
+fn apply_layout(
+    sandbox: &Sandbox,
+    layout: Option<&Layout>,
+    body: String,
+    subject: &str,
+    locale: &str,
+) -> laravel::Result<String> {
+    let Some(layout) = layout else { return Ok(body) };
+    let context = minijinja::context! {
+        content => minijinja::Value::from_safe_string(body),
+        subject => subject,
+        locale => locale,
+    };
+    sandbox
+        .render(
+            &format!("layout {}", layout.name),
+            &layout.source,
+            &context,
+            Escape::Html,
+        )
+        .map_err(|message| TemplateError::Render(format!("layout `{}`: {message}", layout.name)).into())
+}
+
+/// The document's font, size and line spacing as a `<style>` block, when it sets any.
+fn base_style(settings: &DocumentSettings) -> String {
+    let mut rules = Vec::new();
+    if let Some(family) = settings
+        .font_family
+        .as_deref()
+        .map(safe_font_family)
+        .filter(|f| !f.is_empty())
+    {
+        rules.push(format!("font-family: \"{family}\""));
+    }
+    if let Some(size) = settings.font_size {
+        rules.push(format!("font-size: {size}pt"));
+    }
+    if let Some(height) = settings.line_height {
+        rules.push(format!("line-height: {height}"));
+    }
+    if rules.is_empty() {
+        return String::new();
+    }
+    let rules = rules.join("; ");
+    format!("<style>body, p, td, th, li {{ {rules} }}</style>")
+}
+
+/// A font name with only letters, digits, spaces, `-` and `_`, so it can't end the CSS it's in.
+pub(crate) fn safe_font_family(family: &str) -> String {
+    family
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+        .collect::<String>()
+        .trim()
+        .to_owned()
 }
 
 /// Moves `<style>` rules into `style` attributes, as email clients need. Remote stylesheets are
@@ -135,7 +195,13 @@ pub(crate) fn render_document(
     data: &serde_json::Value,
     assets: &Assets,
 ) -> laravel::Result<Document> {
-    let rendered = render_text(sandbox, "body", &content.body, data, Escape::Html)?;
+    let body = render_text(sandbox, "body", &content.body, data, Escape::Html)?;
+    let layout = assets.layout(settings.layout.as_deref());
+    let rendered = format!(
+        "{}{}",
+        base_style(settings),
+        apply_layout(sandbox, layout, body, "", locale)?
+    );
     let html = inline_images(&rendered, assets);
     let name = render_text(sandbox, "filename", &settings.filename, data, Escape::None)?;
     let extension = match settings.format {
@@ -197,10 +263,6 @@ pub(crate) const PAPERS: &[(&str, f32, f32)] = &[
     ("ledger", 431.8, 279.4),
 ];
 
-/// The margin on every side of a PDF page, in millimeters.
-#[cfg(feature = "pdf")]
-const MARGIN: f32 = 15.0;
-
 #[cfg(feature = "pdf")]
 fn pdf(html: &str, settings: &DocumentSettings, assets: &Assets) -> laravel::Result<Vec<u8>> {
     use printpdf::{Base64OrRaw, GeneratePdfOptions, PdfDocument, PdfSaveOptions};
@@ -218,10 +280,10 @@ fn pdf(html: &str, settings: &DocumentSettings, assets: &Assets) -> laravel::Res
     let options = GeneratePdfOptions {
         page_width: Some(width),
         page_height: Some(height),
-        margin_top: Some(MARGIN),
-        margin_right: Some(MARGIN),
-        margin_bottom: Some(MARGIN),
-        margin_left: Some(MARGIN),
+        margin_top: Some(settings.margins.top),
+        margin_right: Some(settings.margins.right),
+        margin_bottom: Some(settings.margins.bottom),
+        margin_left: Some(settings.margins.left),
         show_page_numbers: None,
         header_text: None,
         footer_text: None,
@@ -230,13 +292,13 @@ fn pdf(html: &str, settings: &DocumentSettings, assets: &Assets) -> laravel::Res
     // Only registered pictures and `data:` pictures are handed over, so a document can't make the
     // renderer read a file or a URL.
     let mut images = BTreeMap::new();
-    let html = crate::images::rewrite_sources(html, |src| {
+    let html = crate::assets::rewrite_sources(html, |src| {
         if let Some(image) = assets.image(src) {
             images.insert(src.to_owned(), Base64OrRaw::Raw(image.bytes.to_vec()));
             return None;
         }
         // `data:` pictures go in by a short name of their own.
-        let bytes = crate::images::decode_data_uri(src)?;
+        let bytes = crate::assets::decode_data_uri(src)?;
         let key = format!("data-image-{}", images.len());
         images.insert(key.clone(), Base64OrRaw::Raw(bytes));
         Some(key)

@@ -72,11 +72,14 @@ pub struct MailSettings {
     pub bcc: Vec<String>,
     /// Keys of document templates of the same type to render and attach.
     pub attach_documents: Vec<i64>,
+    /// The layout the email's text goes into, by the name it was registered under.
+    pub layout: Option<String>,
 }
 
 /// The file format of a document.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum DocumentFormat {
     /// A PDF, with the crate's `pdf` feature.
     #[default]
@@ -96,8 +99,41 @@ pub enum Orientation {
     Landscape,
 }
 
+/// The space around a PDF page's text, in millimeters.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Margins {
+    /// Above.
+    pub top: f32,
+    /// On the right.
+    pub right: f32,
+    /// Below.
+    pub bottom: f32,
+    /// On the left.
+    pub left: f32,
+}
+
+impl Default for Margins {
+    fn default() -> Self {
+        Self::all(15.0)
+    }
+}
+
+impl Margins {
+    /// The same margin on every side.
+    #[must_use]
+    pub fn all(millimeters: f32) -> Self {
+        Self {
+            top: millimeters,
+            right: millimeters,
+            bottom: millimeters,
+            left: millimeters,
+        }
+    }
+}
+
 /// How a document is made.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DocumentSettings {
     /// PDF or HTML.
@@ -109,6 +145,16 @@ pub struct DocumentSettings {
     /// The file's name, a template itself, such as `invoice-{{ order.number }}`. The extension is
     /// added when it's missing.
     pub filename: String,
+    /// The layout the document's text goes into, by the name it was registered under.
+    pub layout: Option<String>,
+    /// The space around the text of a PDF page.
+    pub margins: Margins,
+    /// The text's font, such as `Times New Roman` or a font registered for PDFs.
+    pub font_family: Option<String>,
+    /// The text's size in points, such as `12`.
+    pub font_size: Option<f32>,
+    /// The space between lines, as a multiple of the font size, such as `1.15`.
+    pub line_height: Option<f32>,
 }
 
 impl Default for DocumentSettings {
@@ -118,12 +164,17 @@ impl Default for DocumentSettings {
             paper: "a4".to_owned(),
             orientation: Orientation::Portrait,
             filename: "document".to_owned(),
+            layout: None,
+            margins: Margins::default(),
+            font_family: None,
+            font_size: None,
+            line_height: None,
         }
     }
 }
 
 /// The settings of a template, by its kind.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Settings {
     /// An email's.
     Mail(MailSettings),
@@ -235,7 +286,7 @@ impl Template {
 }
 
 /// A template to save, check or preview.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TemplateInput {
     /// The template type.
     pub type_key: String,

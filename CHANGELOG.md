@@ -4,7 +4,7 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-03
 
 ### Added
 
@@ -19,6 +19,22 @@ All notable changes to this package are documented here. The format follows
 - Checks `unknown_image` (with the closest name) and `remote_image` (an `https://` picture in a
   PDF).
 - `images` and `fonts` in `editor::schema()`, and a picture row in the cheat sheet.
+- Layouts: `TemplateEngineServiceProvider::layout(name, source)` adds shared HTML (a header,
+  a footer, styles) with `{{ content }}` where a template's text goes. Templates choose one with
+  `layout` in their settings. Layouts see `content`, `subject` and `locale`. The check
+  `unknown_layout` suggests the closest name, and `editor::schema()` lists the layouts.
+- Document settings `margins`, `font_family`, `font_size` and `line_height`, with the checks
+  `out_of_range` and `invalid_font`. `DefaultTemplate::layout`, `margins`, `font` and
+  `line_height`.
+
+### Changed
+
+- PDFs are rendered with printpdf directly.
+- `MailSettings` has `layout`, and `DocumentSettings` has `layout`, `margins`, `font_family`,
+  `font_size` and `line_height`. Stored templates without them read as before.
+- `DocumentSettings`, `Settings` and `TemplateInput` are no longer `Eq` (they hold `f32`s), and
+  `DocumentFormat` is `#[non_exhaustive]`, so formats such as DOCX can come without a breaking
+  release.
 
 ## [0.1.0] - 2026-12-03
 

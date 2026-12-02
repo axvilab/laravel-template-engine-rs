@@ -2,8 +2,8 @@
 
 use serde_json::json;
 
+use crate::assets::assets;
 use crate::filters;
-use crate::images::assets;
 use crate::sandbox::{ArgKind, FilterSpec, TESTS};
 use crate::schema::types;
 
@@ -20,6 +20,7 @@ pub const CHEAT_SHEET: &str = include_str!("cheat_sheet.md");
 /// - `tests`: the names `is` accepts, such as `defined`;
 /// - `images`: the pictures templates can show with `<img src="name">`: name, type and size;
 /// - `fonts`: the font families PDF documents can use;
+/// - `layouts`: the names of the layouts templates can choose;
 /// - `cheat_sheet`: [`CHEAT_SHEET`].
 ///
 /// # Errors
@@ -35,6 +36,7 @@ pub async fn schema() -> laravel::Result<serde_json::Value> {
         .map(|image| json!({ "name": image.name, "content_type": image.content_type, "size": image.bytes.len() }))
         .collect();
     let fonts: Vec<&str> = assets.fonts.iter().map(|font| font.family.as_str()).collect();
+    let layouts = assets.layout_names();
     let types = types()
         .iter()
         .map(crate::TypeInfo::to_json)
@@ -45,6 +47,7 @@ pub async fn schema() -> laravel::Result<serde_json::Value> {
         "tests": TESTS,
         "images": images,
         "fonts": fonts,
+        "layouts": layouts,
         "cheat_sheet": CHEAT_SHEET,
     }))
 }

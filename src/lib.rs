@@ -44,6 +44,7 @@
 //! Register [`TemplateEngineServiceProvider`] and run `laravel migrate`. See the README for a
 //! walkthrough.
 
+mod assets;
 mod commands;
 mod config;
 mod defaults;
@@ -52,7 +53,6 @@ pub mod editor;
 mod error;
 pub mod events;
 mod filters;
-mod images;
 mod mail;
 mod recipient;
 mod render;
@@ -71,22 +71,23 @@ use laravel::foundation::ServiceProvider;
 pub use laravel_template_engine_macros::TemplateData;
 pub use minijinja::Value;
 
+pub use crate::assets::{Font, Image, Layout};
 pub use crate::config::TemplateEngineConfig;
 pub use crate::defaults::DefaultTemplate;
 pub use crate::document::{PendingDocument, document};
 pub use crate::error::TemplateError;
-pub use crate::images::{Font, Image};
 pub use crate::mail::{MailAttachment, PendingTemplateMail, SendTemplateMail, mail, send};
 pub use crate::recipient::Recipient;
 pub use crate::render::{Document, RenderedMail};
 pub use crate::sandbox::{Arg, ArgKind, Filter, FilterSpec, InputKind};
 pub use crate::schema::{Describe, Field, Node, TemplateType, TypeInfo, find_type, type_of, types};
 pub use crate::template::{
-    Content, DocumentFormat, DocumentSettings, Kind, MailSettings, Orientation, Settings, Template, TemplateInput,
+    Content, DocumentFormat, DocumentSettings, Kind, MailSettings, Margins, Orientation, Settings, Template,
+    TemplateInput,
 };
 pub use crate::validate::Issue;
 
-use crate::images::Assets;
+use crate::assets::Assets;
 
 #[doc(hidden)]
 pub mod __private {
@@ -100,6 +101,7 @@ pub struct TemplateEngineServiceProvider {
     filters: Vec<Filter>,
     images: Vec<Image>,
     fonts: Vec<Font>,
+    layouts: Vec<Layout>,
 }
 
 impl TemplateEngineServiceProvider {
@@ -135,6 +137,26 @@ impl TemplateEngineServiceProvider {
         self
     }
 
+    /// Adds a layout templates can choose: shared HTML, such as a header, a footer and styles,
+    /// with `{{ content }}` where a template's text goes. It also sees `subject` and `locale`.
+    ///
+    /// ```no_run
+    /// # use laravel_template_engine::TemplateEngineServiceProvider;
+    /// let provider = TemplateEngineServiceProvider::new().layout(
+    ///     "brand",
+    ///     r#"<style>h1 { color: #0a6 }</style><img src="logo">{{ content }}<p>Acme Ltd.</p>"#,
+    /// );
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When `source` isn't a valid template or doesn't use `content`.
+    #[must_use]
+    pub fn layout(mut self, name: impl Into<String>, source: impl Into<String>) -> Self {
+        self.layouts.push(Layout::new(name, source));
+        self
+    }
+
     /// Lets PDF documents use the TrueType or OpenType font `bytes` with `font-family: family`.
     #[must_use]
     pub fn font(mut self, family: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
@@ -158,6 +180,7 @@ impl ServiceProvider for TemplateEngineServiceProvider {
             filters: Arc::new(self.filters.clone()),
             images: Arc::new(self.images.clone()),
             fonts: Arc::new(self.fonts.clone()),
+            layouts: Arc::new(self.layouts.clone()),
         });
     }
 }
