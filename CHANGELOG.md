@@ -4,6 +4,22 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Pictures: `TemplateEngineServiceProvider::image(name, bytes)` registers a PNG, JPEG or GIF
+  that templates show with `<img src="name">`:
+  - attached inline (`cid:`) in emails;
+  - drawn in PDFs;
+  - as `data:` URIs in HTML documents and previews.
+- `data:image/...` pictures in templates, in PDFs too. PDFs load nothing else, even when a `src`
+  comes from the data.
+- `TemplateEngineServiceProvider::font(family, bytes)` for PDF documents.
+- Checks `unknown_image` (with the closest name) and `remote_image` (an `https://` picture in a
+  PDF).
+- `images` and `fonts` in `editor::schema()`, and a picture row in the cheat sheet.
+
 ## [0.1.0] - 2026-12-03
 
 First release.
@@ -52,7 +68,6 @@ First release.
   - layouts and branding per tenant;
   - exporting and importing templates between environments;
   - highlighting the conditions that matched in previews;
-  - images and fonts in PDF documents;
   - Typst documents.
 - 0.3:
   - SMS, Telegram and push channels through Laravel Rust's notification channels;

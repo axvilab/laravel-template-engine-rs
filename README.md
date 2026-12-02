@@ -30,6 +30,7 @@ draw the editor with whatever your application uses.
 - [Template types](#template-types)
 - [Recipients and languages](#recipients-and-languages)
 - [Documents](#documents)
+- [Pictures and fonts](#pictures-and-fonts)
 - [Checking and saving](#checking-and-saving)
 - [Previews and test sends](#previews-and-test-sends)
 - [Building the editor yourself](#building-the-editor-yourself)
@@ -219,6 +220,7 @@ needs. The editor API serves the same sheet as `editor::CHEAT_SHEET`:
 | The right word for a number | `{{ count }} {{ count \| plural("товар", "товари", "товарів") }}` |
 | Change case | `{{ name \| upper }}`, `{{ name \| lower }}`, `{{ name \| title }}` |
 | Count a list's items | `{{ order.items \| length }}` |
+| A picture the developers added | `<img src="logo" alt="Acme">` |
 | A note only for you | `{# this text is not sent #}` |
 
 `plural` takes one form for each of the language's plural categories. English has two
@@ -324,7 +326,41 @@ Choosing the template:
 
 PDFs are made by [printpdf](https://crates.io/crates/printpdf) in pure Rust, with 15 mm margins.
 There's no browser to install and nothing to run on the server. Keep document HTML simple and
-table-based, as for dompdf. Images in PDFs come in 0.2; for now a PDF reads nothing but its HTML.
+table-based, as for dompdf. Text in any script works: the font is embedded in the PDF.
+
+## Pictures and fonts
+
+Add the pictures templates may show, such as a logo or a signature, on the provider:
+
+```rust
+TemplateEngineServiceProvider::new()
+    .image("logo", include_bytes!("../resources/images/logo.png").to_vec())
+    .image("signature", include_bytes!("../resources/images/signature.png").to_vec())
+    .font("Inter", include_bytes!("../resources/fonts/Inter-Regular.ttf").to_vec())
+```
+
+A template shows a picture by its name, `<img src="logo" alt="Acme" style="width: 40mm">`. The
+engine handles the rest by where it goes:
+
+| Where | How the picture gets there |
+|---|---|
+| Emails | Attached to the email and shown inline (`cid:logo`), because Gmail and Outlook don't show `data:` pictures |
+| PDF documents | Drawn into the PDF |
+| HTML documents and previews | As a `data:` URI, so a browser shows it |
+
+Pictures can be PNG, JPEG or GIF. A template may also use `data:image/...;base64,...` pictures
+directly. Emails and HTML documents may use `https://` pictures, which the reader's mail client
+or browser loads. PDFs never load anything from the internet or from the server's files: they
+show registered pictures and `data:` pictures only, even when a `src` comes from the data.
+
+The check refuses a picture that won't show, and suggests the closest name:
+- `unknown_image`: `There's no picture "lgo". Did you mean "logo"?`;
+- `remote_image`: an `https://` picture in a PDF.
+
+`editor::schema()` lists the pictures and fonts, so an editor can offer them.
+
+Fonts are for PDFs: `font-family: Inter` uses the font registered as `Inter`. Without one, PDFs
+use a system font, or the renderer's own when the server has none.
 
 ## Checking and saving
 
@@ -545,7 +581,6 @@ Change settings in code with `config.section_mut::<TemplateEngineConfig>()` in `
   - Layouts and branding per tenant.
   - Exporting and importing templates between environments.
   - Highlighting the conditions that matched in previews.
-  - Images and fonts in PDF documents.
   - Typst documents through `typst-laravel`.
 - **0.3**
   - SMS, Telegram and push channels through Laravel Rust's notification channels.

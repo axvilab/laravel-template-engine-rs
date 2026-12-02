@@ -1,8 +1,9 @@
 //! Making documents from templates.
 
 use crate::TemplateError;
+use crate::images::assets;
 use crate::mail::rendered_event;
-use crate::render::{Document, current_config, custom_filters, pick_locale, render_document, sandbox};
+use crate::render::{Document, current_config, pick_locale, render_document, sandbox};
 use crate::schema::TemplateType;
 use crate::template::{Kind, Settings, Template};
 
@@ -90,8 +91,9 @@ impl PendingDocument {
         let config = current_config();
         let (locale, content) = pick_locale(&template.content.0, self.locale.as_deref(), &config.locale)
             .ok_or_else(|| TemplateError::Render("the template has no text".to_owned()))?;
-        let sandbox = sandbox(locale, custom_filters().await?, &config);
-        let document = render_document(&sandbox, locale, content, &settings, &data)?;
+        let assets = assets().await?;
+        let sandbox = sandbox(locale, &assets, &config);
+        let document = render_document(&sandbox, locale, content, &settings, &data, &assets)?;
         rendered_event(&template, locale).await?;
         Ok(document)
     }

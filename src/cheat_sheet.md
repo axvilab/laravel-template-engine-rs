@@ -16,6 +16,7 @@
 | The right word for a number | `{{ count }} {{ count \| plural("товар", "товари", "товарів") }}` |
 | Change case | `{{ name \| upper }}`, `{{ name \| lower }}`, `{{ name \| title }}` |
 | Count a list's items | `{{ order.items \| length }}` |
+| A picture the developers added | `<img src="logo" alt="Acme">` |
 | A note only for you | `{# this text is not sent #}` |
 
 `plural` takes one form for each of the language's plural categories: two in English

@@ -4,8 +4,9 @@ use laravel::db::Json;
 use laravel::model::{create, update};
 
 use crate::config::config;
+use crate::images::{Assets, assets, inline_images};
 use crate::mail::deliver;
-use crate::render::{RenderedMail, custom_filters, pick_locale, render_document, sandbox};
+use crate::render::{RenderedMail, pick_locale, render_document, sandbox};
 use crate::sandbox::FilterSpec;
 use crate::schema::find_type;
 use crate::template::{Kind, Settings, Template, TemplateInput};
@@ -20,8 +21,8 @@ use crate::{Document, Recipient, TemplateError};
 ///
 /// Fails when the database can't be read to check attached documents.
 pub async fn check(input: &TemplateInput) -> laravel::Result<Vec<Issue>> {
-    let custom: Vec<FilterSpec> = custom_filters().await?.iter().map(|f| f.spec.clone()).collect();
-    let mut issues = check_input(input, &custom, &config());
+    let assets = assets().await?;
+    let mut issues = check_input(input, &specs(&assets), &assets.image_names(), &config());
     if let Settings::Mail(mail) = &input.settings {
         for (i, id) in mail.attach_documents.iter().enumerate() {
             let field = format!("settings.attach_documents.{i}");
@@ -126,7 +127,8 @@ pub enum Preview {
 /// Fails with [`TemplateError::Invalid`] when the template has mistakes, or
 /// [`TemplateError::Render`] when it doesn't render.
 pub async fn preview(input: &TemplateInput, locale: Option<&str>) -> laravel::Result<Preview> {
-    let issues = check_input(input, &custom_specs().await?, &config());
+    let assets = assets().await?;
+    let issues = check_input(input, &specs(&assets), &assets.image_names(), &config());
     if !issues.is_empty() {
         return Err(TemplateError::Invalid(issues).into());
     }
@@ -135,19 +137,22 @@ pub async fn preview(input: &TemplateInput, locale: Option<&str>) -> laravel::Re
     let config = config();
     let (chosen, content) = pick_locale(&input.content, locale, &config.locale)
         .ok_or_else(|| TemplateError::Render("the template has no text".to_owned()))?;
-    let sandbox = sandbox(chosen, custom_filters().await?, &config);
+    let sandbox = sandbox(chosen, &assets, &config);
     match &input.settings {
-        Settings::Mail(_) => Ok(Preview::Mail(crate::render::render_mail(
-            &sandbox, chosen, content, &data,
-        )?)),
+        Settings::Mail(_) => {
+            let mut mail = crate::render::render_mail(&sandbox, chosen, content, &data)?;
+            // A browser shows the pictures the email attaches as `data:` URIs.
+            mail.html = inline_images(&mail.html, &assets);
+            Ok(Preview::Mail(mail))
+        }
         Settings::Document(settings) => Ok(Preview::Document(render_document(
-            &sandbox, chosen, content, settings, &data,
+            &sandbox, chosen, content, settings, &data, &assets,
         )?)),
     }
 }
 
-async fn custom_specs() -> laravel::Result<Vec<FilterSpec>> {
-    Ok(custom_filters().await?.iter().map(|f| f.spec.clone()).collect())
+fn specs(assets: &Assets) -> Vec<FilterSpec> {
+    assets.filters.iter().map(|f| f.spec.clone()).collect()
 }
 
 /// Sends a saved email template to `address` only, with its type's example data, now rather than

@@ -6,7 +6,8 @@ use laravel::queue::job;
 use serde::{Deserialize, Serialize};
 
 use crate::events::{TemplateMessageFailed, TemplateMessageSent, TemplateRendered};
-use crate::render::{RenderedMail, current_config, custom_filters, pick_locale, render_document, render_mail, sandbox};
+use crate::images::{Assets, assets, embed_images};
+use crate::render::{RenderedMail, current_config, pick_locale, render_document, render_mail, sandbox};
 use crate::schema::TemplateType;
 use crate::template::{Kind, Settings, Template};
 use crate::validate::parse_address;
@@ -277,17 +278,30 @@ async fn build(
         Ok(Settings::Document(_)) => return Err((None, laravel::Error::msg("the template isn't an email template"))),
         Err(error) => return Err((None, error)),
     };
-    let (rendered, documents) = render_for(template, data, to.locale.as_deref(), &settings.attach_documents)
-        .await
-        .map_err(|e| (None, e))?;
+    let assets = assets().await.map_err(|e| (None, e))?;
+    let (rendered, documents) = render_for(
+        template,
+        data,
+        to.locale.as_deref(),
+        &settings.attach_documents,
+        &assets,
+    )
+    .await
+    .map_err(|e| (None, e))?;
     let locale = rendered.locale.clone();
 
     let subject = format!("{}{}", subject_prefix.unwrap_or(""), rendered.subject);
+    let (html, images) = embed_images(&rendered.html, &assets);
     let mut message = Message::new()
         .to(to.address())
         .subject(subject)
-        .html(rendered.html)
+        .html(html)
         .text(rendered.text);
+    for image in images {
+        let attachment =
+            Attachment::from_bytes(image.bytes.to_vec(), image.file_name()).content_type(image.content_type);
+        message = message.embed(image.name, attachment);
+    }
     if let Some((email, name)) = settings.from.as_deref().and_then(parse_address) {
         message = message.from(address(email, name));
     }
@@ -324,12 +338,12 @@ pub(crate) async fn render_for(
     data: &serde_json::Value,
     wanted: Option<&str>,
     attach: &[i64],
+    assets: &Assets,
 ) -> laravel::Result<(RenderedMail, Vec<crate::Document>)> {
     let config = current_config();
-    let custom = custom_filters().await?;
     let (locale, content) = pick_locale(&template.content.0, wanted, &config.locale)
         .ok_or_else(|| TemplateError::Render("the template has no text".to_owned()))?;
-    let rendered = render_mail(&sandbox(locale, custom.clone(), &config), locale, content, data)?;
+    let rendered = render_mail(&sandbox(locale, assets, &config), locale, content, data)?;
     rendered_event(template, locale).await?;
 
     let mut documents = Vec::new();
@@ -346,8 +360,15 @@ pub(crate) async fn render_for(
         let Some((doc_locale, doc_content)) = pick_locale(&document.content.0, Some(locale), &config.locale) else {
             continue;
         };
-        let sandbox = sandbox(doc_locale, custom.clone(), &config);
-        documents.push(render_document(&sandbox, doc_locale, doc_content, &settings, data)?);
+        let sandbox = sandbox(doc_locale, assets, &config);
+        documents.push(render_document(
+            &sandbox,
+            doc_locale,
+            doc_content,
+            &settings,
+            data,
+            assets,
+        )?);
         rendered_event(&document, doc_locale).await?;
     }
     Ok((rendered, documents))

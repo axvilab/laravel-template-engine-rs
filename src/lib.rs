@@ -52,6 +52,7 @@ pub mod editor;
 mod error;
 pub mod events;
 mod filters;
+mod images;
 mod mail;
 mod recipient;
 mod render;
@@ -74,6 +75,7 @@ pub use crate::config::TemplateEngineConfig;
 pub use crate::defaults::DefaultTemplate;
 pub use crate::document::{PendingDocument, document};
 pub use crate::error::TemplateError;
+pub use crate::images::{Font, Image};
 pub use crate::mail::{MailAttachment, PendingTemplateMail, SendTemplateMail, mail, send};
 pub use crate::recipient::Recipient;
 pub use crate::render::{Document, RenderedMail};
@@ -84,7 +86,7 @@ pub use crate::template::{
 };
 pub use crate::validate::Issue;
 
-use crate::render::CustomFilters;
+use crate::images::Assets;
 
 #[doc(hidden)]
 pub mod __private {
@@ -96,6 +98,8 @@ pub mod __private {
 #[derive(Clone, Default)]
 pub struct TemplateEngineServiceProvider {
     filters: Vec<Filter>,
+    images: Vec<Image>,
+    fonts: Vec<Font>,
 }
 
 impl TemplateEngineServiceProvider {
@@ -111,6 +115,35 @@ impl TemplateEngineServiceProvider {
         self.filters.push(filter);
         self
     }
+
+    /// Lets templates show the picture `bytes` with `<img src="name">`: in PDFs, in HTML
+    /// documents, in previews, and in emails as an attached picture.
+    ///
+    /// ```no_run
+    /// # use laravel_template_engine::TemplateEngineServiceProvider;
+    /// # let logo: &[u8] = &[];
+    /// let provider = TemplateEngineServiceProvider::new().image("logo", logo);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When `name` has characters other than letters, digits, `.`, `-` and `_`, or `bytes`
+    /// aren't a PNG, JPEG or GIF.
+    #[must_use]
+    pub fn image(mut self, name: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
+        self.images.push(Image::new(name, bytes));
+        self
+    }
+
+    /// Lets PDF documents use the TrueType or OpenType font `bytes` with `font-family: family`.
+    #[must_use]
+    pub fn font(mut self, family: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
+        self.fonts.push(Font {
+            family: family.into(),
+            bytes: Arc::new(bytes.into()),
+        });
+        self
+    }
 }
 
 impl ServiceProvider for TemplateEngineServiceProvider {
@@ -121,6 +154,10 @@ impl ServiceProvider for TemplateEngineServiceProvider {
     fn register(&self, app: &mut Registrar) {
         app.discover(env!("CARGO_CRATE_NAME"));
         app.migrations().add(laravel::db::migrations!("database/migrations"));
-        app.instance(CustomFilters(Arc::new(self.filters.clone())));
+        app.instance(Assets {
+            filters: Arc::new(self.filters.clone()),
+            images: Arc::new(self.images.clone()),
+            fonts: Arc::new(self.fonts.clone()),
+        });
     }
 }

@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use crate::filters;
-use crate::render::custom_filters;
+use crate::images::assets;
 use crate::sandbox::{ArgKind, FilterSpec, TESTS};
 use crate::schema::types;
 
@@ -18,6 +18,8 @@ pub const CHEAT_SHEET: &str = include_str!("cheat_sheet.md");
 /// - `filters`: name, description, example and arguments of every filter templates may use,
 ///   the application's own included;
 /// - `tests`: the names `is` accepts, such as `defined`;
+/// - `images`: the pictures templates can show with `<img src="name">`: name, type and size;
+/// - `fonts`: the font families PDF documents can use;
 /// - `cheat_sheet`: [`CHEAT_SHEET`].
 ///
 /// # Errors
@@ -25,7 +27,14 @@ pub const CHEAT_SHEET: &str = include_str!("cheat_sheet.md");
 /// Fails when a type's example doesn't serialize.
 pub async fn schema() -> laravel::Result<serde_json::Value> {
     let mut specs = filters::builtin();
-    specs.extend(custom_filters().await?.iter().map(|f| f.spec.clone()));
+    let assets = assets().await?;
+    specs.extend(assets.filters.iter().map(|f| f.spec.clone()));
+    let images: Vec<serde_json::Value> = assets
+        .images
+        .iter()
+        .map(|image| json!({ "name": image.name, "content_type": image.content_type, "size": image.bytes.len() }))
+        .collect();
+    let fonts: Vec<&str> = assets.fonts.iter().map(|font| font.family.as_str()).collect();
     let types = types()
         .iter()
         .map(crate::TypeInfo::to_json)
@@ -34,6 +43,8 @@ pub async fn schema() -> laravel::Result<serde_json::Value> {
         "types": types,
         "filters": specs.iter().map(filter_json).collect::<Vec<_>>(),
         "tests": TESTS,
+        "images": images,
+        "fonts": fonts,
         "cheat_sheet": CHEAT_SHEET,
     }))
 }
