@@ -296,6 +296,53 @@ async fn install_defaults_keeps_changes(connection: ConnectionConfig) -> laravel
     .await
 }
 
+async fn headers_and_one_chosen_template(connection: ConnectionConfig) -> laravel::Result<()> {
+    let app = app(connection).await?;
+    app.scope(async || {
+        templates::create(confirmation()).await?;
+        let mut newsletter = confirmation();
+        newsletter.name = "Newsletter".into();
+        newsletter.is_active = false;
+        let newsletter = templates::create(newsletter).await?;
+
+        let mail = laravel::mail::fake();
+        let queued = laravel_template_engine::mail(OrderPlaced::example())
+            .template(newsletter.id)
+            .header("List-Unsubscribe", "<https://example.com/unsubscribe/1>")
+            .header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
+            .send()
+            .await?;
+        assert_eq!(queued, 1, "only the chosen template, though it is inactive");
+        let sent = mail.sent::<Message>();
+        assert_eq!(sent.len(), 1);
+        let header = |name: &str| {
+            sent[0]
+                .headers()
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+        };
+        assert_eq!(
+            header("List-Unsubscribe").as_deref(),
+            Some("<https://example.com/unsubscribe/1>")
+        );
+        assert_eq!(
+            header("List-Unsubscribe-Post").as_deref(),
+            Some("List-Unsubscribe=One-Click")
+        );
+
+        let other = templates::create(invoice()).await?;
+        let queued = laravel_template_engine::mail(OrderPlaced::example())
+            .template(other.id)
+            .send()
+            .await?;
+        assert_eq!(queued, 0, "a document template isn't an email");
+
+        Ok(())
+    })
+    .await
+}
+
 on_each_database! {
     sends_every_active_template_to_its_recipients => "template_engine_send",
     falls_back_to_the_default_language => "template_engine_locale",
@@ -305,4 +352,5 @@ on_each_database! {
     sends_tests_only_to_the_given_address => "template_engine_test_send",
     saving_checks_and_dispatches_model_events => "template_engine_save",
     install_defaults_keeps_changes => "template_engine_defaults",
+    headers_and_one_chosen_template => "template_engine_headers",
 }

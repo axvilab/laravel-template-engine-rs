@@ -208,5 +208,5 @@ pub async fn send_test(template_id: i64, address: &str, locale: Option<&str>) ->
         settings.bcc.clear();
         template.settings = Settings::Mail(settings).to_json();
     }
-    deliver(&template, &data, &to, Vec::new(), Some(&config().test_prefix)).await
+    deliver(&template, &data, &to, Vec::new(), &[], Some(&config().test_prefix)).await
 }

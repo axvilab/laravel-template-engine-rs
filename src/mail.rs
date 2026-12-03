@@ -136,6 +136,8 @@ pub fn mail<T: TemplateType>(data: T) -> PendingTemplateMail {
         type_key: T::KEY,
         data: serde_json::to_value(data),
         attachments: Vec::new(),
+        headers: Vec::new(),
+        template_id: None,
     }
 }
 
@@ -145,6 +147,8 @@ pub struct PendingTemplateMail {
     type_key: &'static str,
     data: serde_json::Result<serde_json::Value>,
     attachments: Vec<MailAttachment>,
+    headers: Vec<(String, String)>,
+    template_id: Option<i64>,
 }
 
 impl PendingTemplateMail {
@@ -152,6 +156,22 @@ impl PendingTemplateMail {
     #[must_use]
     pub fn attach(mut self, attachment: MailAttachment) -> Self {
         self.attachments.push(attachment);
+        self
+    }
+
+    /// Adds a header to every email of this send, such as `List-Unsubscribe` for a newsletter.
+    #[must_use]
+    pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers.push((name.into(), value.into()));
+        self
+    }
+
+    /// Sends only the template `id`, whether it is active or not, instead of every active email
+    /// template of the type. Useful when people pick the template, as for a newsletter. A template
+    /// of another type or kind sends nothing.
+    #[must_use]
+    pub fn template(mut self, id: i64) -> Self {
+        self.template_id = Some(id);
         self
     }
 
@@ -164,8 +184,13 @@ impl PendingTemplateMail {
         let data = self
             .data
             .map_err(|e| laravel::Error::msg(format!("the data of `{}` doesn't serialize: {e}", self.type_key)))?;
+        let chosen = Template::type_key.eq(self.type_key) & Template::kind.eq(Kind::Mail);
+        let chosen = match self.template_id {
+            Some(id) => chosen & Template::id.eq(id),
+            None => chosen & Template::is_active.eq(true),
+        };
         let templates = Template::query()
-            .filter(Template::type_key.eq(self.type_key) & Template::kind.eq(Kind::Mail) & Template::is_active.eq(true))
+            .filter(chosen)
             .order_by(Template::id.asc())
             .get()
             .await?;
@@ -181,6 +206,7 @@ impl PendingTemplateMail {
                     data: data.clone(),
                     to,
                     attachments: self.attachments.clone(),
+                    headers: self.headers.clone(),
                 };
                 let mut pending = job.dispatch();
                 if let Some(connection) = config.queue_connection.clone().filter(|c| !c.is_empty()) {
@@ -209,6 +235,9 @@ pub struct SendTemplateMail {
     pub to: Recipient,
     /// Files to attach.
     pub attachments: Vec<MailAttachment>,
+    /// Headers to add, as `(name, value)`. Jobs queued before 0.4.0 have none.
+    #[serde(default)]
+    pub headers: Vec<(String, String)>,
 }
 
 #[job(name = "template-engine.send-mail", tries = 3, backoff = [10.seconds(), 1.minutes()])]
@@ -218,7 +247,7 @@ impl SendTemplateMail {
         let Some(template) = Template::find(self.template_id).await? else {
             return Ok(());
         };
-        deliver(&template, &self.data, &self.to, self.attachments, None).await
+        deliver(&template, &self.data, &self.to, self.attachments, &self.headers, None).await
     }
 }
 
@@ -230,6 +259,7 @@ pub(crate) async fn deliver(
     data: &serde_json::Value,
     to: &Recipient,
     attachments: Vec<MailAttachment>,
+    headers: &[(String, String)],
     subject_prefix: Option<&str>,
 ) -> laravel::Result<()> {
     let failed = |locale: Option<String>, error: String| TemplateMessageFailed {
@@ -241,7 +271,7 @@ pub(crate) async fn deliver(
         error,
     };
 
-    let message = match build(template, data, to, attachments, subject_prefix).await {
+    let message = match build(template, data, to, attachments, headers, subject_prefix).await {
         Ok(message) => message,
         Err((locale, error)) => {
             failed(locale, error.to_string()).dispatch().await?;
@@ -271,6 +301,7 @@ async fn build(
     data: &serde_json::Value,
     to: &Recipient,
     attachments: Vec<MailAttachment>,
+    headers: &[(String, String)],
     subject_prefix: Option<&str>,
 ) -> Result<(Message, String), BuildError> {
     let settings = match template.typed_settings() {
@@ -321,6 +352,9 @@ async fn build(
     }
     for attachment in attachments {
         message = message.attach(attachment.into_attachment());
+    }
+    for (name, value) in headers {
+        message = message.header(name, value);
     }
     Ok((message, locale))
 }
