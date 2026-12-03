@@ -302,6 +302,25 @@ laravel_template_engine::mail(order)
     .await?;
 ```
 
+To add a header to every email of a send, such as the one-click unsubscribe headers Gmail and
+Yahoo ask newsletters for:
+
+```rust
+laravel_template_engine::mail(issue)
+    .header("List-Unsubscribe", format!("<{unsubscribe_url}>"))
+    .header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
+    .send()
+    .await?;
+```
+
+To send one template that people picked, such as this week's newsletter, instead of every active
+template of the type, pass its id. It is sent even if it isn't active, so a newsletter template
+can stay inactive and never go out by itself:
+
+```rust
+laravel_template_engine::mail(issue).template(template_id).send().await?;
+```
+
 ## Documents
 
 A document template has the same text by language, and these settings:

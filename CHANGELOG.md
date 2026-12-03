@@ -4,6 +4,20 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-04
+
+### Added
+
+- `PendingTemplateMail::header` adds a header to every email of a send, such as
+  `List-Unsubscribe` and `List-Unsubscribe-Post` for one-click unsubscribe.
+- `PendingTemplateMail::template` sends only the template with the given id, active or not,
+  instead of every active email template of the type.
+
+### Changed
+
+- `SendTemplateMail` has a new public field, `headers`. Code that builds the job with a struct
+  literal adds `headers: Vec::new()`. Jobs queued by 0.3 still run: the field defaults to empty.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
