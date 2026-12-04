@@ -4,6 +4,12 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-04
+
+### Changed
+
+- Requires `laravel-rust` 0.2. Applications on 0.1 stay on laravel-template-engine 0.4.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added
