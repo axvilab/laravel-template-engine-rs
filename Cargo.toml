@@ -3,7 +3,7 @@ members = ["macros"]
 
 [package]
 name = "laravel-template-engine"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
@@ -28,7 +28,7 @@ mysql = ["laravel-rust/database-mysql"]
 
 [dependencies]
 laravel-template-engine-macros = { version = "=0.1.0", path = "macros" }
-laravel-rust = { version = "0.2", default-features = false, features = ["database"] }
+laravel-rust = { version = "0.3", default-features = false, features = ["database"] }
 printpdf = { version = "0.13", optional = true, default-features = false, features = ["html", "png", "jpeg", "gif"] }
 minijinja = { version = "~3.1", default-features = false, features = ["builtins", "debug", "fuel", "std_collections", "unstable_machinery"] }
 serde = { version = "1", features = ["derive"] }
@@ -47,7 +47,7 @@ strsim = "0.11"
 base64 = "0.22"
 
 [dev-dependencies]
-laravel-rust = { version = "0.2", default-features = false, features = ["database", "database-sqlite"] }
+laravel-rust = { version = "0.3", default-features = false, features = ["database", "database-sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

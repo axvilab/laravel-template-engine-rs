@@ -162,8 +162,7 @@ impl Assets {
 pub(crate) async fn assets() -> laravel::Result<Assets> {
     Ok(laravel::resolve::<Assets>()
         .await
-        .map(|a| (*a).clone())
-        .unwrap_or_default())
+        .map_or_else(|_| Assets::default(), |a| (*a).clone()))
 }
 
 /// The byte ranges of the `src` values of the `<img>` tags in `html`. A value that isn't closed
