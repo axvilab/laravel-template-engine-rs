@@ -41,7 +41,8 @@
 //! # }
 //! ```
 //!
-//! Register [`TemplateEngineServiceProvider`] and run `laravel migrate`. See the README for a
+//! Register [`TemplateEngineServiceProvider`] and run `laravel migrate`. The
+//! [documentation](https://github.com/axvilab/laravel-template-engine-rs/blob/main/docs/index.md) is a
 //! walkthrough.
 
 mod assets;
