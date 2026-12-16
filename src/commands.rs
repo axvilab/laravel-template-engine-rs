@@ -1,7 +1,6 @@
 //! The package's console commands.
 
 use laravel::console::{Console, command};
-use laravel::db::Json;
 use laravel::model::create;
 
 use crate::defaults::DefaultTemplate;
@@ -58,14 +57,13 @@ async fn install(type_key: &str, default: DefaultTemplate, console: &mut Console
     }
     let kind = settings.kind();
     let settings = settings.to_json();
-    let content = Json(default.content);
     let name = default.name;
     create!(Template {
         type_key: type_key.to_owned(),
         kind,
         name: name.clone(),
         is_active: true,
-        content,
+        content: default.content,
         settings,
         ..
     })

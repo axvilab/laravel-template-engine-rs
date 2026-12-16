@@ -1,6 +1,5 @@
 //! What an editor needs: checking, saving, previewing and test sends.
 
-use laravel::db::Json;
 use laravel::model::{create, update};
 
 use crate::assets::{assets, inline_images};
@@ -94,7 +93,6 @@ async fn ensure_valid(input: &TemplateInput) -> laravel::Result<()> {
 /// the database fails.
 pub async fn create(input: TemplateInput) -> laravel::Result<Template> {
     ensure_valid(&input).await?;
-    let content = Json(input.content);
     let settings = input.settings.to_json();
     let kind = input.settings.kind();
     create!(Template {
@@ -102,7 +100,7 @@ pub async fn create(input: TemplateInput) -> laravel::Result<Template> {
         kind,
         name: input.name,
         is_active: input.is_active,
-        content,
+        content: input.content,
         settings,
         ..
     })
@@ -117,7 +115,6 @@ pub async fn create(input: TemplateInput) -> laravel::Result<Template> {
 /// the database fails.
 pub async fn update(mut template: Template, input: TemplateInput) -> laravel::Result<Template> {
     ensure_valid(&input).await?;
-    let content = Json(input.content);
     let settings = input.settings.to_json();
     let kind = input.settings.kind();
     update!(template {
@@ -125,7 +122,7 @@ pub async fn update(mut template: Template, input: TemplateInput) -> laravel::Re
         kind,
         name: input.name,
         is_active: input.is_active,
-        content,
+        content: input.content,
         settings,
     })
     .await?;
