@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/axvilab/laravel-template-engine-rs/main/assets/logo.png" alt="laravel-template-engine" width="128">
+</p>
+
 # laravel-template-engine
 
 [![Crates.io](https://img.shields.io/crates/v/laravel-template-engine.svg)](https://crates.io/crates/laravel-template-engine)
