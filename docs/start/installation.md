@@ -6,11 +6,11 @@ order: 1
 
 # Installation
 
-You need Laravel Rust 0.4 and Rust 1.99 or later.
+You need Laravel Rust 0.5 and Rust 1.99 or later.
 
 ```toml
 [dependencies]
-laravel-template-engine = { version = "0.7", features = ["pdf"] }
+laravel-template-engine = { version = "0.8", features = ["pdf"] }
 ```
 
 Leave `pdf` out if you need only emails and HTML.

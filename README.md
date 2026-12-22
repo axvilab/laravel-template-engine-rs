@@ -35,7 +35,7 @@ What the customer reads, in which language, and who gets a copy is in the databa
 
 ```toml
 [dependencies]
-laravel-template-engine = { version = "0.7", features = ["pdf"] }
+laravel-template-engine = { version = "0.8", features = ["pdf"] }
 ```
 
 Register it in `src/app.rs`, then run `laravel migrate`:
